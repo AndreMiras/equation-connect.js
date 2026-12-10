@@ -10,6 +10,7 @@ import {
   set,
   update,
   Database,
+  DataSnapshot,
 } from "firebase/database";
 import {
   getAuth,
@@ -18,12 +19,15 @@ import {
   Auth,
 } from "firebase/auth";
 import {
+  DailyEnergyHistoryType,
   DeviceMode,
   DeviceStatus,
   DeviceType,
   FirebaseConfig,
   InstallationsType,
   InstallationType,
+  MonthlyEnergyHistoryType,
+  YearlyEnergyHistoryType,
   ZoneOverviewType,
 } from "./types";
 import { strict as assert } from "assert";
@@ -66,6 +70,52 @@ const zoneByIdPath = (installationId: string, id: string) =>
   `${installationByIdPath(installationId)}/zones/${id}`;
 const installationZonesPath = (installationId: string) =>
   `${installationByIdPath(installationId)}/zones`;
+
+const validateEnergyHistoryDate = (
+  year: number,
+  month: number,
+  day: number,
+) => {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  if (
+    !Number.isInteger(year) ||
+    year < 1 ||
+    year > 9999 ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(day) ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new RangeError(
+      "Expected a valid calendar date with year 1-9999 and month 1-12",
+    );
+  }
+};
+
+/** Path to a day's hourly energy records; month and day are one-based. */
+const deviceDailyEnergyPath = (
+  id: string,
+  year: number,
+  month: number,
+  day: number,
+) => {
+  validateEnergyHistoryDate(year, month, day);
+  return `history_statistics/${id}/daily/${year}/${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}/energy`;
+};
+
+/** Path to a month's daily energy records; month is one-based. */
+const deviceMonthlyEnergyPath = (id: string, year: number, month: number) => {
+  validateEnergyHistoryDate(year, month, 1);
+  return `history_statistics/${id}/totals/energy/${year}/${String(month).padStart(2, "0")}`;
+};
+
+/** Path to a year's month subtrees, each containing daily energy records. */
+const deviceYearlyEnergyPath = (id: string, year: number) => {
+  validateEnergyHistoryDate(year, 1, 1);
+  return `history_statistics/${id}/totals/energy/${year}`;
+};
 
 // Firebase-dependent functions
 
@@ -122,6 +172,72 @@ const getDevice = async (
   const snapshot = await get(child(ref(deps.database), path));
   const device = snapshot.val();
   return device;
+};
+
+/**
+ * Reads a day's raw hourly energy records. `kw_h` is in kWh.
+ * Uses calendar components without timezone conversion; month/day are one-based.
+ * Preserves stored hour keys and missing buckets. Returns null when absent.
+ * Rejects invalid calendar dates with RangeError and propagates Firebase errors.
+ */
+const getDeviceDailyEnergy = async (
+  deps: FirebaseContext,
+  id: string,
+  year: number,
+  month: number,
+  day: number,
+): Promise<DailyEnergyHistoryType | null> => {
+  const path = deviceDailyEnergyPath(id, year, month, day);
+  const snapshot = await get(child(ref(deps.database), path));
+  return snapshot.val();
+};
+
+const monthlyEnergyFromSnapshot = (
+  snapshot: DataSnapshot,
+): MonthlyEnergyHistoryType => {
+  const history: MonthlyEnergyHistoryType = {};
+  // val() can turn numeric day keys into sparse arrays; iterate to keep a dictionary.
+  snapshot.forEach((day) => {
+    history[day.key] = day.val();
+  });
+  return history;
+};
+
+/**
+ * Reads a month's raw daily energy records, keyed by zero-padded day.
+ * `kw_h` is in kWh. Month is one-based; missing buckets are preserved.
+ * Returns null when absent. Rejects invalid dates and propagates Firebase errors.
+ */
+const getDeviceMonthlyEnergy = async (
+  deps: FirebaseContext,
+  id: string,
+  year: number,
+  month: number,
+): Promise<MonthlyEnergyHistoryType | null> => {
+  const path = deviceMonthlyEnergyPath(id, year, month);
+  const snapshot = await get(child(ref(deps.database), path));
+  return snapshot.exists() ? monthlyEnergyFromSnapshot(snapshot) : null;
+};
+
+/**
+ * Reads a year's raw daily energy records grouped by month.
+ * `kw_h` is in kWh. Missing months/days are preserved; returns null when absent.
+ * Rejects invalid years and propagates Firebase errors.
+ */
+const getDeviceYearlyEnergy = async (
+  deps: FirebaseContext,
+  id: string,
+  year: number,
+): Promise<YearlyEnergyHistoryType | null> => {
+  const path = deviceYearlyEnergyPath(id, year);
+  const snapshot = await get(child(ref(deps.database), path));
+  if (!snapshot.exists()) return null;
+
+  const history: YearlyEnergyHistoryType = {};
+  snapshot.forEach((month) => {
+    history[month.key] = monthlyEnergyFromSnapshot(month);
+  });
+  return history;
 };
 
 const getZone = async (
@@ -574,6 +690,16 @@ const createClient = (
     getUser: (uid: string) => getUser(deps, uid),
     getInstallations: (uid: string) => getInstallations(deps, uid),
     getDevice: (id: string) => getDevice(deps, id),
+    getDeviceDailyEnergy: (
+      id: string,
+      year: number,
+      month: number,
+      day: number,
+    ) => getDeviceDailyEnergy(deps, id, year, month, day),
+    getDeviceMonthlyEnergy: (id: string, year: number, month: number) =>
+      getDeviceMonthlyEnergy(deps, id, year, month),
+    getDeviceYearlyEnergy: (id: string, year: number) =>
+      getDeviceYearlyEnergy(deps, id, year),
     getInstallation: (id: string) => getInstallation(deps, id),
     getZone: (installationId: string, id: string) =>
       getZone(deps, installationId, id),
@@ -662,6 +788,9 @@ export {
   installationZonesPath,
   deviceByIdPath,
   deviceDataByIdPath,
+  deviceDailyEnergyPath,
+  deviceMonthlyEnergyPath,
+  deviceYearlyEnergyPath,
   zoneByIdPath,
 };
 export type { Client };

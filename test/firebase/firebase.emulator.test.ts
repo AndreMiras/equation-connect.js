@@ -47,7 +47,7 @@ const requireEmulatorHost = (name: string) => {
 const authHost = requireEmulatorHost("FIREBASE_AUTH_EMULATOR_HOST");
 const databaseHost = requireEmulatorHost("FIREBASE_DATABASE_EMULATOR_HOST");
 
-it("authenticates and operates on devices and zones through Firebase emulators", async () => {
+it("authenticates, reads energy history, and controls devices and zones through Firebase emulators", async () => {
   const client = createClient(FirebaseConfig.EquationConnect);
   const app = client.auth.app;
   const authHostname = authHost.hostname.includes(":")
@@ -74,6 +74,20 @@ it("authenticates and operates on devices and zones through Firebase emulators",
     const uid = credential.user.uid;
 
     await signOut(client.auth);
+    const dailyEnergy = {
+      "00:00": { kw_h: 0.25, total_working_time: 900 },
+      "03:00": { kw_h: 0 },
+    };
+    const monthlyEnergy = Object.fromEntries(
+      Array.from({ length: 22 }, (_, index) => [
+        String(index + 10),
+        { kw_h: index === 0 ? 0 : 1.25, total_working_time: index * 60 },
+      ]),
+    );
+    const yearlyEnergy = {
+      "01": { "01": { kw_h: 0.75 } },
+      "12": monthlyEnergy,
+    };
     await set(ref(client.database), null);
     await set(ref(client.database), {
       installations2: {
@@ -107,6 +121,12 @@ it("authenticates and operates on devices and zones through Firebase emulators",
           data: { power: false, status: "eco", temp: 18 },
         },
       },
+      history_statistics: {
+        "device-1": {
+          daily: { "2026": { "12": { "10": { energy: dailyEnergy } } } },
+          totals: { energy: { "2026": yearlyEnergy } },
+        },
+      },
     });
 
     const user = await client.login(email, password);
@@ -124,6 +144,27 @@ it("authenticates and operates on devices and zones through Firebase emulators",
       serialnumber: "emulator-device-1",
       data: { power: false, temp: 18 },
     });
+
+    expect(await client.getDeviceDailyEnergy("device-1", 2026, 12, 10)).toEqual(
+      dailyEnergy,
+    );
+    const rawMonth = await get(
+      ref(client.database, "history_statistics/device-1/totals/energy/2026/12"),
+    );
+    expect(Array.isArray(rawMonth.val())).toBe(true);
+    expect(
+      await client.getDeviceMonthlyEnergy("device-1", 2026, 12),
+    ).toStrictEqual(monthlyEnergy);
+    expect(await client.getDeviceYearlyEnergy("device-1", 2026)).toStrictEqual(
+      yearlyEnergy,
+    );
+    expect(
+      await client.getDeviceDailyEnergy("device-2", 2026, 12, 10),
+    ).toBeNull();
+    expect(
+      await client.getDeviceMonthlyEnergy("device-1", 2026, 11),
+    ).toBeNull();
+    expect(await client.getDeviceYearlyEnergy("device-1", 2025)).toBeNull();
 
     client.setDevicePower("device-1", true);
     await expect

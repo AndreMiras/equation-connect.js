@@ -46,6 +46,13 @@ const showInstallations = async (email, password) => {
 showInstallations(process.env.EMAIL, process.env.PASSWORD);
 ```
 
+Read historical energy consumption after logging in:
+
+```js
+const history = await client.getDeviceMonthlyEnergy(deviceId, 2026, 12);
+console.log(history?.["10"]?.kw_h); // kWh consumed on December 10
+```
+
 Explore the documentation for more:
 <https://andremiras.github.io/equation-connect.js>
 

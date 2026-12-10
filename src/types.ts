@@ -113,6 +113,36 @@ interface DeviceStatsType {
   total_working_time: number;
 }
 
+/** Raw historical energy statistics. Fields may be absent in stored records. */
+interface EnergyStatsType {
+  cost?: number;
+  /** Backend value with an unverified definition and unit. */
+  effective_power?: number;
+  /** Energy consumed during the recorded interval, in kWh. */
+  kw_h?: number;
+  nominal_power?: number;
+  saving?: number;
+  /** Backend counter with an unverified unit. */
+  total_time?: number;
+  /** Historical working time in seconds, as interpreted by the app. */
+  total_working_time?: number;
+}
+
+/** One day's hourly records, preserving backend keys (which may include suffixes). */
+interface DailyEnergyHistoryType {
+  [hour: string]: EnergyStatsType | undefined;
+}
+
+/** One month's daily records, keyed by zero-padded day ("01", "02", ...). */
+interface MonthlyEnergyHistoryType {
+  [day: string]: EnergyStatsType | undefined;
+}
+
+/** One year's month subtrees, each containing daily records. */
+interface YearlyEnergyHistoryType {
+  [month: string]: MonthlyEnergyHistoryType | undefined;
+}
+
 interface DeviceType {
   installation: string;
   serialnumber: string;
@@ -129,6 +159,10 @@ export type {
   DeviceType,
   DeviceFirmwareType,
   DeviceStatsType,
+  EnergyStatsType,
+  DailyEnergyHistoryType,
+  MonthlyEnergyHistoryType,
+  YearlyEnergyHistoryType,
 };
 
 export { DeviceDataType, DeviceStatus, DeviceMode, FirebaseConfig };

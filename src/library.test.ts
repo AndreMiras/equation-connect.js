@@ -6,10 +6,13 @@ import {
   installationZonesPath,
   deviceByIdPath,
   deviceDataByIdPath,
+  deviceDailyEnergyPath,
+  deviceMonthlyEnergyPath,
+  deviceYearlyEnergyPath,
   zoneByIdPath,
   createClient,
 } from "./library";
-import { DeviceMode, DeviceStatus } from "./types";
+import { DeviceMode, DeviceStatus, type EnergyStatsType } from "./types";
 import {
   update,
   child,
@@ -18,6 +21,7 @@ import {
   query,
   orderByChild,
   equalTo,
+  type DataSnapshot,
 } from "firebase/database";
 import { deleteApp } from "firebase/app";
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
@@ -95,6 +99,72 @@ describe("library", () => {
   describe("deviceDataByIdPath", () => {
     it("returns device data path for given id", () => {
       expect(deviceDataByIdPath("dev-1")).toBe("devices/dev-1/data");
+    });
+  });
+
+  describe("energy history paths", () => {
+    it("pads one-based months and days and preserves leap days", () => {
+      expect(deviceDailyEnergyPath("dev-1", 2024, 2, 29)).toBe(
+        "history_statistics/dev-1/daily/2024/02/29/energy",
+      );
+      expect(deviceDailyEnergyPath("dev-1", 2026, 1, 2)).toBe(
+        "history_statistics/dev-1/daily/2026/01/02/energy",
+      );
+      expect(deviceMonthlyEnergyPath("dev-1", 2026, 1)).toBe(
+        "history_statistics/dev-1/totals/energy/2026/01",
+      );
+      expect(deviceYearlyEnergyPath("dev-1", 2026)).toBe(
+        "history_statistics/dev-1/totals/energy/2026",
+      );
+    });
+
+    it.each([0, -1, 10000, 2026.5, NaN, Infinity])(
+      "rejects invalid year %s for every period",
+      (year) => {
+        expect(() => deviceYearlyEnergyPath("dev-1", year)).toThrow(RangeError);
+        expect(() => deviceMonthlyEnergyPath("dev-1", year, 1)).toThrow(
+          RangeError,
+        );
+        expect(() => deviceDailyEnergyPath("dev-1", year, 1, 1)).toThrow(
+          RangeError,
+        );
+      },
+    );
+
+    it.each([0, -1, 13, 1.5, NaN, Infinity])(
+      "rejects invalid month %s for day and month paths",
+      (month) => {
+        expect(() => deviceMonthlyEnergyPath("dev-1", 2026, month)).toThrow(
+          RangeError,
+        );
+        expect(() => deviceDailyEnergyPath("dev-1", 2026, month, 1)).toThrow(
+          RangeError,
+        );
+      },
+    );
+
+    it.each([
+      [2026, 1, 0],
+      [2026, 1, 32],
+      [2026, 1, 1.5],
+      [2026, 1, NaN],
+      [2026, 1, Infinity],
+      [2026, 4, 31],
+      [2026, 2, 29],
+      [1900, 2, 29],
+    ])("rejects invalid date %s-%s-%s", (year, month, day) => {
+      expect(() => deviceDailyEnergyPath("dev-1", year, month, day)).toThrow(
+        RangeError,
+      );
+    });
+
+    it("handles leap centuries and years below 100 without Date's 1900 offset", () => {
+      expect(deviceDailyEnergyPath("dev-1", 2000, 2, 29)).toBe(
+        "history_statistics/dev-1/daily/2000/02/29/energy",
+      );
+      expect(deviceDailyEnergyPath("dev-1", 4, 2, 29)).toBe(
+        "history_statistics/dev-1/daily/4/02/29/energy",
+      );
     });
   });
 
@@ -274,6 +344,92 @@ describe("library", () => {
         expect(child).toHaveBeenCalledWith(expect.anything(), "devices/dev-1");
         expect(result).toEqual(mockDevice);
       });
+    });
+
+    describe("energy history", () => {
+      const historySnapshot = (
+        value: unknown,
+        key: string | null = null,
+      ): DataSnapshot =>
+        ({
+          key,
+          val: () => value,
+          exists: () => value !== null,
+          forEach: (action: (snapshot: DataSnapshot) => boolean | void) =>
+            Object.entries(value ?? {}).some(
+              ([key, childValue]) =>
+                action(historySnapshot(childValue, key)) === true,
+            ),
+        }) as DataSnapshot;
+      const energy: EnergyStatsType = {
+        cost: 0.3,
+        effective_power: 750,
+        kw_h: 1.25,
+        nominal_power: 1250,
+        saving: 0.1,
+        total_time: 3600,
+        total_working_time: 1800,
+      };
+      const month = { "01": energy, "04": { kw_h: 0 } };
+      const periods = [
+        {
+          period: "day",
+          read: () => client.getDeviceDailyEnergy("dev-1", 2026, 1, 2),
+          invalidRead: () => client.getDeviceDailyEnergy("dev-1", 2026, 2, 29),
+          path: "history_statistics/dev-1/daily/2026/01/02/energy",
+          history: {
+            "00:00": energy,
+            "00:30": { kw_h: 0.5 },
+            "04": { kw_h: 0 },
+          },
+        },
+        {
+          period: "month",
+          read: () => client.getDeviceMonthlyEnergy("dev-1", 2026, 1),
+          invalidRead: () => client.getDeviceMonthlyEnergy("dev-1", 2026, 13),
+          path: "history_statistics/dev-1/totals/energy/2026/01",
+          history: month,
+        },
+        {
+          period: "year",
+          read: () => client.getDeviceYearlyEnergy("dev-1", 2026),
+          invalidRead: () => client.getDeviceYearlyEnergy("dev-1", NaN),
+          path: "history_statistics/dev-1/totals/energy/2026",
+          history: { "01": month, "12": { "10": { kw_h: 2 } } },
+        },
+      ];
+
+      describe.each(periods)(
+        "$period",
+        ({ read, invalidRead, path, history }) => {
+          it("preserves raw records, bucket keys, gaps, and recorded zeros", async () => {
+            vi.mocked(get).mockResolvedValueOnce(historySnapshot(history));
+
+            expect(await read()).toEqual(history);
+            expect(get).toHaveBeenCalledExactlyOnceWith({ path });
+            expect(update).not.toHaveBeenCalled();
+            expect(set).not.toHaveBeenCalled();
+          });
+
+          it("returns null for unavailable history", async () => {
+            vi.mocked(get).mockResolvedValueOnce(historySnapshot(null));
+
+            expect(await read()).toBeNull();
+          });
+
+          it("propagates Firebase read errors", async () => {
+            const error = new Error("Permission denied");
+            vi.mocked(get).mockRejectedValueOnce(error);
+
+            await expect(read()).rejects.toBe(error);
+          });
+
+          it("rejects invalid dates before reading Firebase", async () => {
+            await expect(invalidRead()).rejects.toThrow(RangeError);
+            expect(get).not.toHaveBeenCalled();
+          });
+        },
+      );
     });
 
     describe("getZone", () => {
