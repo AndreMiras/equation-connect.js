@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 
 import { createClient } from "./library";
+import type { DailyEnergyHistoryType } from "./types";
 import { DeviceMode, DeviceStatus, FirebaseConfig } from "./types";
 
 const { version } = require("../package.json") as { version: string };
@@ -34,6 +35,21 @@ const parseConfig = (config: string): FirebaseConfig =>
   config === "rointe"
     ? FirebaseConfig.RointeConnect
     : FirebaseConfig.EquationConnect;
+
+const parseCalendarDate = (value: string): Date => {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+    !Number.isFinite(date.getTime()) ||
+    date.getUTCFullYear() < 1 ||
+    date.toISOString().slice(0, 10) !== value
+  ) {
+    throw new InvalidArgumentError(
+      "Expected a valid calendar date in YYYY-MM-DD format (year 0001-9999)",
+    );
+  }
+  return date;
+};
 
 const initializeCommand = async (options: {
   email: string;
@@ -102,6 +118,59 @@ const createProgram = (): Command => {
       console.log(JSON.stringify(result, null, 2));
       await client.logout(user.uid);
     });
+  });
+
+  // Command: getDeviceEnergy
+  addConfigOption(
+    addDeviceIdOption(
+      addAuthOptions(
+        program
+          .command("getDeviceEnergy")
+          .description(
+            "Retrieve detailed energy history for an inclusive calendar date range",
+          ),
+      )
+        .requiredOption(
+          "--from <date>",
+          "First date, inclusive (YYYY-MM-DD)",
+          parseCalendarDate,
+        )
+        .requiredOption(
+          "--to <date>",
+          "Last date, inclusive (YYYY-MM-DD)",
+          parseCalendarDate,
+        ),
+    ),
+  ).action(async (options, command: Command) => {
+    if (options.from > options.to) {
+      command.error("--from must be on or before --to", {
+        code: "commander.invalidArgument",
+      });
+    }
+
+    const { client, user } = await initializeCommand(options);
+    try {
+      const history: Record<string, DailyEnergyHistoryType | null> = {};
+      for (
+        const date = new Date(options.from.getTime());
+        date <= options.to;
+        date.setUTCDate(date.getUTCDate() + 1)
+      ) {
+        history[date.toISOString().slice(0, 10)] =
+          await client.getDeviceDailyEnergy(
+            options.deviceId,
+            date.getUTCFullYear(),
+            date.getUTCMonth() + 1,
+            date.getUTCDate(),
+          );
+      }
+      console.log(JSON.stringify(history, null, 2));
+    } catch (error) {
+      // Avoid database-dependent token cleanup and preserve the original error.
+      await client.logout().catch(() => undefined);
+      throw error;
+    }
+    await client.logout(user.uid);
   });
 
   // Getter commands that need installation + zone IDs

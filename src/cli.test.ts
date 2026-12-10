@@ -6,6 +6,7 @@ const { client, createClient } = vi.hoisted(() => {
     logout: vi.fn(),
     getInstallations: vi.fn(),
     getDevice: vi.fn(),
+    getDeviceDailyEnergy: vi.fn(),
     setDevicePower: vi.fn(),
     setDevicePreset: vi.fn(),
     updateDeviceTemperature: vi.fn(),
@@ -28,6 +29,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   client.login.mockResolvedValue({ uid: "uid-123" });
   client.logout.mockResolvedValue(undefined);
+  client.getDeviceDailyEnergy.mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -47,6 +49,7 @@ describe("CLI program", () => {
       "login",
       "getInstallations",
       "getDevice",
+      "getDeviceEnergy",
       "getZone",
       "getZonePreset",
       "setDevicePower",
@@ -62,6 +65,7 @@ describe("CLI program", () => {
     expect(help).toContain("Usage: equation-connect");
     expect(help).toContain("login");
     expect(help).toContain("getDevice");
+    expect(help).toContain("getDeviceEnergy");
     expect(help).toContain("setDeviceTemperature");
   });
 
@@ -224,5 +228,208 @@ describe("CLI actions", () => {
     );
     expect(log).toHaveBeenCalledWith(JSON.stringify({ mode: "auto" }, null, 2));
     expect(client.logout).toHaveBeenCalledWith("uid-123");
+  });
+});
+
+describe("CLI energy history", () => {
+  const runEnergy = (...args: string[]) => {
+    const program = createProgram();
+    const command = program.commands.find(
+      (command) => command.name() === "getDeviceEnergy",
+    )!;
+    command.exitOverride();
+    command.configureOutput({ writeErr: () => undefined });
+    return program.parseAsync([
+      "node",
+      "equation-connect",
+      "getDeviceEnergy",
+      "--email",
+      "user@example.com",
+      "--password",
+      "secret",
+      "--device-id",
+      "device-1",
+      ...args,
+    ]);
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("prints detailed records and missing days across an inclusive year boundary", async () => {
+    const firstDay = {
+      "00:30": { kw_h: 0.25, total_working_time: 900 },
+      "04": { kw_h: 0 },
+    };
+    const lastDay = { "12:00": { kw_h: 1.5, cost: 0.3 } };
+    client.getDeviceDailyEnergy
+      .mockResolvedValueOnce(firstDay)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(lastDay);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await runEnergy(
+      "--from",
+      "2026-12-31",
+      "--to",
+      "2027-01-02",
+      "--config",
+      "rointe",
+    );
+
+    expect(createClient).toHaveBeenCalledWith(FirebaseConfig.RointeConnect);
+    expect(client.login).toHaveBeenCalledWith("user@example.com", "secret");
+    expect(client.getDeviceDailyEnergy.mock.calls).toEqual([
+      ["device-1", 2026, 12, 31],
+      ["device-1", 2027, 1, 1],
+      ["device-1", 2027, 1, 2],
+    ]);
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(
+        {
+          "2026-12-31": firstDay,
+          "2027-01-01": null,
+          "2027-01-02": lastDay,
+        },
+        null,
+        2,
+      ),
+    );
+    expect(client.logout).toHaveBeenCalledExactlyOnceWith("uid-123");
+  });
+
+  it.each([
+    ["0001-01-01", 1, 1, 1],
+    ["0004-02-29", 4, 2, 29],
+    ["2000-02-29", 2000, 2, 29],
+    ["9999-12-31", 9999, 12, 31],
+  ])(
+    "reads one inclusive calendar day for %s",
+    async (date, year, month, day) => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+      await runEnergy("--from", date, "--to", date);
+
+      expect(createClient).toHaveBeenCalledWith(FirebaseConfig.EquationConnect);
+      expect(client.getDeviceDailyEnergy).toHaveBeenCalledExactlyOnceWith(
+        "device-1",
+        year,
+        month,
+        day,
+      );
+      expect(log).toHaveBeenCalledExactlyOnceWith(
+        JSON.stringify({ [date]: null }, null, 2),
+      );
+      expect(client.logout).toHaveBeenCalledWith("uid-123");
+    },
+  );
+
+  it("includes February 29 when iterating a leap-year range", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await runEnergy("--from", "2024-02-28", "--to", "2024-03-01");
+
+    expect(client.getDeviceDailyEnergy.mock.calls).toEqual([
+      ["device-1", 2024, 2, 28],
+      ["device-1", 2024, 2, 29],
+      ["device-1", 2024, 3, 1],
+    ]);
+  });
+
+  it("preserves calendar dates across local daylight-saving changes", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await runEnergy("--from", "2026-03-07", "--to", "2026-03-09");
+
+    expect(client.getDeviceDailyEnergy.mock.calls).toEqual([
+      ["device-1", 2026, 3, 7],
+      ["device-1", 2026, 3, 8],
+      ["device-1", 2026, 3, 9],
+    ]);
+  });
+
+  it.each([
+    ["2026-02-29", "2026-03-01"],
+    ["2026-04-01", "2026-04-31"],
+    ["2026-13-01", "2026-12-31"],
+    ["0000-01-01", "2026-12-31"],
+    ["0001-01-01", "10000-01-01"],
+    ["2026-2-01", "2026-12-31"],
+    ["2026-12-01", "2026-12-10T00:00:00Z"],
+    ["not-a-date", "2026-12-31"],
+  ])("rejects invalid date inputs %s to %s before login", async (from, to) => {
+    await expect(runEnergy("--from", from, "--to", to)).rejects.toMatchObject({
+      code: "commander.invalidArgument",
+      message: expect.stringContaining("valid calendar date in YYYY-MM-DD"),
+    });
+    expect(createClient).not.toHaveBeenCalled();
+  });
+
+  it("rejects a reversed range before login", async () => {
+    await expect(
+      runEnergy("--from", "2026-12-11", "--to", "2026-12-10"),
+    ).rejects.toMatchObject({
+      code: "commander.invalidArgument",
+      message: "--from must be on or before --to",
+    });
+    expect(createClient).not.toHaveBeenCalled();
+  });
+
+  it.each(["--from", "--to"])(
+    "requires both dates when only %s is provided",
+    async (option) => {
+      await expect(runEnergy(option, "2026-12-10")).rejects.toMatchObject({
+        code: "commander.missingMandatoryOptionValue",
+      });
+      expect(createClient).not.toHaveBeenCalled();
+    },
+  );
+
+  it("logs out and propagates a read failure without printing partial history", async () => {
+    const error = new Error("Permission denied");
+    client.getDeviceDailyEnergy
+      .mockResolvedValueOnce({ "00:00": { kw_h: 0.25 } })
+      .mockRejectedValueOnce(error);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await expect(
+      runEnergy("--from", "2026-12-10", "--to", "2026-12-12"),
+    ).rejects.toBe(error);
+
+    expect(client.getDeviceDailyEnergy).toHaveBeenCalledTimes(2);
+    expect(client.logout).toHaveBeenCalledExactlyOnceWith();
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("preserves a read failure when logout also fails", async () => {
+    const readError = new Error("History permission denied");
+    client.getDeviceDailyEnergy.mockRejectedValueOnce(readError);
+    client.logout.mockRejectedValueOnce(new Error("Logout failed"));
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await expect(
+      runEnergy("--from", "2026-12-10", "--to", "2026-12-12"),
+    ).rejects.toBe(readError);
+
+    expect(client.getDeviceDailyEnergy).toHaveBeenCalledTimes(1);
+    expect(client.logout).toHaveBeenCalledExactlyOnceWith();
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("propagates logout errors after a successful history read", async () => {
+    const error = new Error("Token cleanup permission denied");
+    client.logout.mockRejectedValueOnce(error);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await expect(
+      runEnergy("--from", "2026-12-10", "--to", "2026-12-10"),
+    ).rejects.toBe(error);
+
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify({ "2026-12-10": null }, null, 2),
+    );
+    expect(client.logout).toHaveBeenCalledExactlyOnceWith("uid-123");
   });
 });
