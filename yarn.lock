@@ -2508,10 +2508,10 @@ finalhandler@~1.3.1:
     statuses "~2.0.2"
     unpipe "~1.0.0"
 
-firebase-tools@15.37.0:
-  version "15.37.0"
-  resolved "https://registry.yarnpkg.com/firebase-tools/-/firebase-tools-15.37.0.tgz#54b89ad4f26339fbd689e2eccce2beb2d3712afa"
-  integrity sha512-px7Du9nXLHxANs0RzqB5EPnVGNChJju9bTAEJewWniGKtJoFTMYgRIEH30FfA1llYK5LwgYCko3bcl0bIq4BvQ==
+firebase-tools@15.38.1:
+  version "15.38.1"
+  resolved "https://registry.yarnpkg.com/firebase-tools/-/firebase-tools-15.38.1.tgz#074c515ec14d7003f63ecec29596fe71eb6ff90e"
+  integrity sha512-UdP4x/XfVSlAJoeDKy3RdYnJEF1E/XpCbzH2gfAYoT7bcGl4Jh5PLqwibUFmX/QLl8U+kls/eh4XtDXBcc+SzQ==
   dependencies:
     "@electric-sql/pglite" "^0.3.3"
     "@electric-sql/pglite-tools" "^0.2.8"
