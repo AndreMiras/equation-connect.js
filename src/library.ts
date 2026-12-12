@@ -468,6 +468,50 @@ const setZonePowerOff = (
   updateZone(deps, installationId, id, { power: false });
 };
 
+const setZoneBacklightField = async (
+  deps: FirebaseContext,
+  installationId: string,
+  id: string,
+  field: "backlight" | "backlight_on",
+  backlight: number,
+): Promise<void> => {
+  if (!Number.isInteger(backlight) || backlight < 0 || backlight > 6) {
+    throw new RangeError("Expected an integer backlight level from 0 to 6");
+  }
+
+  const zone = await getZone(deps, installationId, id);
+  if (!zone) {
+    throw new Error(
+      `Zone "${id}" not found in installation "${installationId}"`,
+    );
+  }
+
+  const deviceIds = Object.keys(zone.devices || {});
+  if (deviceIds.length === 0) return;
+
+  const updates: Record<string, number> = {};
+  for (const deviceId of deviceIds) {
+    updates[`${deviceDataByIdPath(deviceId)}/${field}`] = backlight;
+  }
+  await update(ref(deps.database), updates);
+};
+
+const setZoneBacklight = (
+  deps: FirebaseContext,
+  installationId: string,
+  id: string,
+  backlight: number,
+): Promise<void> =>
+  setZoneBacklightField(deps, installationId, id, "backlight", backlight);
+
+const setZoneBacklightOn = (
+  deps: FirebaseContext,
+  installationId: string,
+  id: string,
+  backlight: number,
+): Promise<void> =>
+  setZoneBacklightField(deps, installationId, id, "backlight_on", backlight);
+
 /** Sets device timer/boost mode. */
 const setDeviceTimer = (
   deps: FirebaseContext,
@@ -725,6 +769,59 @@ const createClient = (
       setZonePowerOff(deps, installationId, id),
     setZonePowerOn: (installationId: string, id: string) =>
       setZonePowerOn(deps, installationId, id),
+    /**
+     * Sets `backlight` (normally standby brightness) on a zone's direct devices.
+     *
+     * Uses every direct membership key (including false-valued entries) from one
+     * zone read. Targets the stored IDs without device-existence or capability
+     * checks. Preserves all other device and zone fields.
+     *
+     * Accepts raw integer levels 0..6, matching the app's scale.
+     * Zero is the lowest selectable level.
+     *
+     * Resolves when Firebase confirms one atomic update. An existing
+     * zone with no direct devices is a successful no-op. Offline writes can remain
+     * pending until reconnection; completion describes database persistence
+     * rather than physical radiator application.
+     *
+     * @throws RangeError for invalid levels, before database access.
+     * @throws Error if the zone is missing. Firebase read/write failures propagate.
+     *
+     * @example
+     * ```ts
+     * await client.setZoneBacklight(installationId, zoneId, 0);
+     * ```
+     */
+    setZoneBacklight: (installationId: string, id: string, backlight: number) =>
+      setZoneBacklight(deps, installationId, id, backlight),
+    /**
+     * Sets `backlight_on` (product-on brightness) on a zone's direct devices.
+     *
+     * Uses every direct membership key (including false-valued entries) from one
+     * zone read. Targets the stored IDs without device-existence or capability
+     * checks. Preserves all other device and zone fields.
+     *
+     * Accepts raw integer levels 0..6, matching the app's scale.
+     * Zero is the lowest selectable level.
+     *
+     * Resolves when Firebase confirms one atomic update. An existing
+     * zone with no direct devices is a successful no-op. Offline writes can remain
+     * pending until reconnection; completion describes database persistence
+     * rather than physical radiator application.
+     *
+     * @throws RangeError for invalid levels, before database access.
+     * @throws Error if the zone is missing. Firebase read/write failures propagate.
+     *
+     * @example
+     * ```ts
+     * await client.setZoneBacklightOn(installationId, zoneId, 6);
+     * ```
+     */
+    setZoneBacklightOn: (
+      installationId: string,
+      id: string,
+      backlight: number,
+    ) => setZoneBacklightOn(deps, installationId, id, backlight),
     setDeviceTimer: (
       id: string,
       timerMode: boolean,

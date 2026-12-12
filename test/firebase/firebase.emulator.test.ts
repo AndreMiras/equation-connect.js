@@ -100,7 +100,7 @@ it("authenticates, reads energy history, and controls devices and zones through 
               id: "zone-1",
               name: "Living Room",
               power: false,
-              devices: { "device-1": true, "device-2": true },
+              devices: { "device-1": true, "device-2": false },
             },
           },
         },
@@ -113,12 +113,33 @@ it("authenticates, reads energy history, and controls devices and zones through 
         "device-1": {
           installation: "installation-1",
           serialnumber: "emulator-device-1",
-          data: { power: false, status: "eco", temp: 18 },
+          data: {
+            power: false,
+            status: "eco",
+            temp: 18,
+            mode: "manual",
+            backlight: 2,
+            backlight_on: 5,
+            backlight_time: 30,
+          },
         },
         "device-2": {
           installation: "installation-1",
           serialnumber: "emulator-device-2",
-          data: { power: false, status: "eco", temp: 18 },
+          data: {
+            power: false,
+            status: "eco",
+            temp: 18,
+            mode: "auto",
+            backlight: 4,
+            backlight_on: 3,
+            backlight_time: 15,
+          },
+        },
+        "device-unrelated": {
+          installation: "installation-unrelated",
+          serialnumber: "emulator-device-unrelated",
+          data: { power: false, backlight: 5, backlight_on: 2 },
         },
       },
       history_statistics: {
@@ -195,6 +216,17 @@ it("authenticates, reads energy history, and controls devices and zones through 
         { interval: 25, timeout: 5_000 },
       )
       .toEqual({ device1: true, device2: true, zone: true });
+
+    const expectedState = (await get(ref(client.database))).val();
+    await client.setZoneBacklight("installation-1", "zone-1", 0);
+    expectedState.devices["device-1"].data.backlight = 0;
+    expectedState.devices["device-2"].data.backlight = 0;
+    expect((await get(ref(client.database))).val()).toEqual(expectedState);
+
+    await client.setZoneBacklightOn("installation-1", "zone-1", 6);
+    expectedState.devices["device-1"].data.backlight_on = 6;
+    expectedState.devices["device-2"].data.backlight_on = 6;
+    expect((await get(ref(client.database))).val()).toEqual(expectedState);
   } finally {
     await client.logout();
   }

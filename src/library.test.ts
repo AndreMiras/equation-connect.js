@@ -18,6 +18,7 @@ import {
   child,
   get,
   set,
+  ref,
   query,
   orderByChild,
   equalTo,
@@ -315,6 +316,135 @@ describe("library", () => {
         expect(update).toHaveBeenCalledWith(expect.anything(), {
           power: false,
         });
+      });
+    });
+
+    describe.each([
+      { method: "setZoneBacklight", field: "backlight" },
+      { method: "setZoneBacklightOn", field: "backlight_on" },
+    ] as const)("$method", ({ method, field }) => {
+      const zoneSnapshot = (zone: unknown) =>
+        ({ val: () => zone }) as DataSnapshot;
+
+      it("updates every direct membership key in one brightness-only root write", async () => {
+        vi.mocked(get).mockResolvedValueOnce(
+          zoneSnapshot({
+            devices: { "dev-1": true, "dev-2": false },
+            zones: { nested: { devices: { "dev-3": true } } },
+          }),
+        );
+
+        await client[method]("inst-1", "zone-1", 3);
+
+        expect(get).toHaveBeenCalledExactlyOnceWith({
+          path: "installations2/inst-1/zones/zone-1",
+        });
+        expect(update).toHaveBeenCalledExactlyOnceWith(ref(client.database), {
+          [`devices/dev-1/data/${field}`]: 3,
+          [`devices/dev-2/data/${field}`]: 3,
+        });
+        expect(set).not.toHaveBeenCalled();
+      });
+
+      it.each([0, 6])("accepts boundary level %s", async (level) => {
+        vi.mocked(get).mockResolvedValueOnce(
+          zoneSnapshot({ devices: { "dev-1": true } }),
+        );
+
+        await client[method]("inst-1", "zone-1", level);
+
+        expect(update).toHaveBeenCalledExactlyOnceWith(ref(client.database), {
+          [`devices/dev-1/data/${field}`]: level,
+        });
+      });
+
+      it.each([
+        -1,
+        7,
+        0.5,
+        NaN,
+        Infinity,
+        -Infinity,
+        "3",
+        null,
+        undefined,
+        true,
+      ])("rejects invalid level %s before Firebase I/O", async (level) => {
+        await expect(
+          client[method]("inst-1", "zone-1", level as number),
+        ).rejects.toThrow(RangeError);
+
+        expect(get).not.toHaveBeenCalled();
+        expect(update).not.toHaveBeenCalled();
+        expect(set).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        {},
+        { devices: {} },
+        { zones: { nested: { devices: { "dev-1": true } } } },
+      ])(
+        "resolves without writes for an empty direct target set: %j",
+        async (zone) => {
+          vi.mocked(get).mockResolvedValueOnce(zoneSnapshot(zone));
+
+          await expect(
+            client[method]("inst-1", "zone-1", 3),
+          ).resolves.toBeUndefined();
+          expect(get).toHaveBeenCalledTimes(1);
+          expect(update).not.toHaveBeenCalled();
+          expect(set).not.toHaveBeenCalled();
+        },
+      );
+
+      it("rejects a missing zone with an explicit not-found error", async () => {
+        vi.mocked(get).mockResolvedValueOnce(zoneSnapshot(null));
+
+        await expect(client[method]("inst-1", "zone-1", 3)).rejects.toThrow(
+          'Zone "zone-1" not found in installation "inst-1"',
+        );
+        expect(update).not.toHaveBeenCalled();
+      });
+
+      it("propagates a rejected zone read without writing", async () => {
+        const error = new Error("zone read failed");
+        vi.mocked(get).mockRejectedValueOnce(error);
+
+        await expect(client[method]("inst-1", "zone-1", 3)).rejects.toBe(error);
+        expect(update).not.toHaveBeenCalled();
+      });
+
+      it("waits for Firebase write confirmation before resolving", async () => {
+        vi.mocked(get).mockResolvedValueOnce(
+          zoneSnapshot({ devices: { "dev-1": true } }),
+        );
+        let confirmWrite!: () => void;
+        const write = new Promise<void>((resolve) => {
+          confirmWrite = resolve;
+        });
+        vi.mocked(update).mockReturnValueOnce(write);
+        const resolved = vi.fn();
+        const operation = client[method]("inst-1", "zone-1", 3).then(resolved);
+
+        try {
+          await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+          expect(resolved).not.toHaveBeenCalled();
+        } finally {
+          confirmWrite();
+        }
+        await operation;
+        expect(resolved).toHaveBeenCalledExactlyOnceWith(undefined);
+      });
+
+      it("propagates a rejected atomic write", async () => {
+        const error = new Error("Permission denied");
+        vi.mocked(get).mockResolvedValueOnce(
+          zoneSnapshot({ devices: { "dev-1": true, "dev-2": true } }),
+        );
+        vi.mocked(update).mockRejectedValueOnce(error);
+
+        await expect(client[method]("inst-1", "zone-1", 3)).rejects.toBe(error);
+        expect(update).toHaveBeenCalledTimes(1);
       });
     });
 
