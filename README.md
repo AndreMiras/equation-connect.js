@@ -26,6 +26,8 @@ since it uses the same infrastructure, but different connection paramters.
 
 ## Install
 
+Requires Node.js 22.12.0 or later, including for the bundled CLI.
+
 ```sh
 yarn add equation-connect
 ```
