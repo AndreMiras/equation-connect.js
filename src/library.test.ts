@@ -648,6 +648,23 @@ describe("library", () => {
           });
         },
       );
+
+      it("returns numeric hour keys as a dictionary without serialized null slots", async () => {
+        const history = Object.fromEntries(
+          Array.from({ length: 14 }, (_, index) => [
+            String(index + 10),
+            index === 0 ? energy : { kw_h: 0 },
+          ]),
+        );
+        vi.mocked(get).mockResolvedValueOnce(
+          historySnapshot(Object.assign([], history)),
+        );
+
+        const result = await client.getDeviceDailyEnergy("dev-1", 2026, 1, 2);
+
+        expect(result).toStrictEqual(history);
+        expect(JSON.parse(JSON.stringify(result))).toStrictEqual(history);
+      });
     });
 
     describe("getZone", () => {

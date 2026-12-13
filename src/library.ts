@@ -23,6 +23,7 @@ import {
   DeviceMode,
   DeviceStatus,
   DeviceType,
+  EnergyStatsType,
   FirebaseConfig,
   InstallationsType,
   InstallationType,
@@ -188,6 +189,17 @@ const getDevice = async (
   return device;
 };
 
+const energyHistoryFromSnapshot = (
+  snapshot: DataSnapshot,
+): Record<string, EnergyStatsType | undefined> => {
+  const history: Record<string, EnergyStatsType | undefined> = {};
+  // val() can turn numeric bucket keys into sparse arrays; iterate to keep a dictionary.
+  snapshot.forEach((bucket) => {
+    history[bucket.key] = bucket.val();
+  });
+  return history;
+};
+
 /**
  * Reads a day's raw hourly energy records. `kw_h` is in kWh.
  * Uses calendar components without timezone conversion; month/day are one-based.
@@ -203,18 +215,7 @@ const getDeviceDailyEnergy = async (
 ): Promise<DailyEnergyHistoryType | null> => {
   const path = deviceDailyEnergyPath(id, year, month, day);
   const snapshot = await get(child(ref(deps.database), path));
-  return snapshot.val();
-};
-
-const monthlyEnergyFromSnapshot = (
-  snapshot: DataSnapshot,
-): MonthlyEnergyHistoryType => {
-  const history: MonthlyEnergyHistoryType = {};
-  // val() can turn numeric day keys into sparse arrays; iterate to keep a dictionary.
-  snapshot.forEach((day) => {
-    history[day.key] = day.val();
-  });
-  return history;
+  return snapshot.exists() ? energyHistoryFromSnapshot(snapshot) : null;
 };
 
 /**
@@ -230,7 +231,7 @@ const getDeviceMonthlyEnergy = async (
 ): Promise<MonthlyEnergyHistoryType | null> => {
   const path = deviceMonthlyEnergyPath(id, year, month);
   const snapshot = await get(child(ref(deps.database), path));
-  return snapshot.exists() ? monthlyEnergyFromSnapshot(snapshot) : null;
+  return snapshot.exists() ? energyHistoryFromSnapshot(snapshot) : null;
 };
 
 /**
@@ -249,7 +250,7 @@ const getDeviceYearlyEnergy = async (
 
   const history: YearlyEnergyHistoryType = {};
   snapshot.forEach((month) => {
-    history[month.key] = monthlyEnergyFromSnapshot(month);
+    history[month.key] = energyHistoryFromSnapshot(month);
   });
   return history;
 };

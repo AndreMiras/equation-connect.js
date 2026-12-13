@@ -78,6 +78,12 @@ it("authenticates, reads energy history, and controls devices and zones through 
       "00:00": { kw_h: 0.25, total_working_time: 900 },
       "03:00": { kw_h: 0 },
     };
+    const numericHourEnergy = Object.fromEntries(
+      Array.from({ length: 14 }, (_, index) => [
+        String(index + 10),
+        { kw_h: index === 0 ? 0 : 0.25, total_working_time: index * 60 },
+      ]),
+    );
     const monthlyEnergy = Object.fromEntries(
       Array.from({ length: 22 }, (_, index) => [
         String(index + 10),
@@ -144,7 +150,14 @@ it("authenticates, reads energy history, and controls devices and zones through 
       },
       history_statistics: {
         "device-1": {
-          daily: { "2026": { "12": { "10": { energy: dailyEnergy } } } },
+          daily: {
+            "2026": {
+              "12": {
+                "10": { energy: dailyEnergy },
+                "11": { energy: numericHourEnergy },
+              },
+            },
+          },
           totals: { energy: { "2026": yearlyEnergy } },
         },
       },
@@ -168,6 +181,23 @@ it("authenticates, reads energy history, and controls devices and zones through 
 
     expect(await client.getDeviceDailyEnergy("device-1", 2026, 12, 10)).toEqual(
       dailyEnergy,
+    );
+    const rawDay = await get(
+      ref(
+        client.database,
+        "history_statistics/device-1/daily/2026/12/11/energy",
+      ),
+    );
+    expect(Array.isArray(rawDay.val())).toBe(true);
+    const numericDay = await client.getDeviceDailyEnergy(
+      "device-1",
+      2026,
+      12,
+      11,
+    );
+    expect(numericDay).toStrictEqual(numericHourEnergy);
+    expect(JSON.parse(JSON.stringify(numericDay))).toStrictEqual(
+      numericHourEnergy,
     );
     const rawMonth = await get(
       ref(client.database, "history_statistics/device-1/totals/energy/2026/12"),
