@@ -1,43 +1,60 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  vi,
+} from "vitest";
+import { flushPromises, it } from "../test/fixtures";
 
-const { client, createClient } = vi.hoisted(() => {
+const { client, createClient, getApps, deleteApp } = vi.hoisted(() => {
   const client = {
     login: vi.fn(),
     logout: vi.fn(),
+    getUser: vi.fn(),
     getInstallations: vi.fn(),
     getDevice: vi.fn(),
     getDeviceDailyEnergy: vi.fn(),
+    getZone: vi.fn(),
+    getZonePreset: vi.fn(),
     setDevicePower: vi.fn(),
     setDevicePreset: vi.fn(),
     updateDeviceTemperature: vi.fn(),
     setDeviceMode: vi.fn(),
   };
 
-  return { client, createClient: vi.fn(() => client) };
+  return {
+    client,
+    createClient: vi.fn(() => client),
+    getApps: vi.fn(),
+    deleteApp: vi.fn(),
+  };
 });
 
 vi.mock("./library", () => ({ createClient }));
+vi.mock("firebase/app", () => ({ getApps, deleteApp }));
 
 import { version } from "../package.json";
-import { createProgram } from "./cli";
+import { createProgram, main, reportError } from "./cli";
 import { DeviceMode, DeviceStatus, FirebaseConfig } from "./types";
 
 const run = (...args: string[]) =>
   createProgram().parseAsync(["node", "equation-connect", ...args]);
 
 beforeEach(() => {
+  // Fixture teardown must drain paused CLI work before restoring console spies.
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
   vi.clearAllMocks();
+  createClient.mockReset().mockReturnValue(client);
+  getApps.mockReset().mockReturnValue([]);
+  deleteApp.mockReset().mockResolvedValue(undefined);
+  for (const method of Object.values(client)) method.mockReset();
   client.login.mockResolvedValue({ uid: "uid-123" });
   client.logout.mockResolvedValue(undefined);
-  client.getDeviceDailyEnergy.mockReset().mockResolvedValue(null);
-  client.setDevicePower.mockReset().mockResolvedValue(undefined);
-  client.setDevicePreset.mockReset().mockResolvedValue(undefined);
-  client.updateDeviceTemperature.mockReset().mockResolvedValue(undefined);
-  client.setDeviceMode.mockReset().mockResolvedValue(undefined);
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
+  client.getDeviceDailyEnergy.mockResolvedValue(null);
 });
 
 describe("CLI program", () => {
@@ -236,6 +253,354 @@ describe("CLI actions", () => {
     expect(log).toHaveBeenCalledWith(JSON.stringify({ mode: "auto" }, null, 2));
     expect(client.logout).toHaveBeenCalledWith("uid-123");
   });
+});
+
+describe.each([
+  ["login", [], "getUser"],
+  ["getInstallations", [], "getInstallations"],
+  ["getDevice", ["--device-id", "device-1"], "getDevice"],
+  [
+    "getDeviceEnergy",
+    ["--device-id", "device-1", "--from", "2026-12-10", "--to", "2026-12-10"],
+    "getDeviceDailyEnergy",
+  ],
+  [
+    "getZone",
+    ["--installation-id", "inst-1", "--zone-id", "zone-1"],
+    "getZone",
+  ],
+  [
+    "getZonePreset",
+    ["--installation-id", "inst-1", "--zone-id", "zone-1"],
+    "getZonePreset",
+  ],
+  [
+    "setDevicePower",
+    ["--device-id", "device-1", "--value", "true"],
+    "setDevicePower",
+  ],
+  [
+    "setDevicePreset",
+    ["--device-id", "device-1", "--value", "eco"],
+    "setDevicePreset",
+  ],
+  [
+    "setDeviceTemperature",
+    ["--device-id", "device-1", "--value", "21.5"],
+    "updateDeviceTemperature",
+  ],
+  [
+    "setDeviceMode",
+    ["--device-id", "device-1", "--value", "auto"],
+    "setDeviceMode",
+  ],
+] as const)("%s session lifecycle", (command, args, method) => {
+  const runAction = () =>
+    run(
+      command,
+      "--email",
+      "user@example.com",
+      "--password",
+      "secret",
+      ...args,
+    );
+
+  it("prints the operation result before one UID-aware logout", async () => {
+    client[method].mockResolvedValueOnce({ result: "complete" });
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await runAction();
+
+    expect(client[method]).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(log.mock.calls[0][0])).toBeTypeOf("object");
+    expect(client.logout).toHaveBeenCalledExactlyOnceWith("uid-123");
+    expect(log.mock.invocationCallOrder[0]).toBeLessThan(
+      client.logout.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("disposes after failed login and preserves that error over cleanup", async () => {
+    const error = new Error("Login failed");
+    client.login.mockRejectedValueOnce(error);
+    client.logout.mockRejectedValueOnce(new Error("Cleanup failed"));
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await expect(runAction()).rejects.toBe(error);
+
+    expect(client[method]).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
+    expect(client.logout).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it("disposes after failed work and preserves that error over cleanup", async () => {
+    const error = new Error("Operation failed");
+    client[method].mockRejectedValueOnce(error);
+    client.logout.mockRejectedValueOnce(new Error("Cleanup failed"));
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await expect(runAction()).rejects.toBe(error);
+
+    expect(log).not.toHaveBeenCalled();
+    expect(client.logout).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it("propagates successful-path cleanup failure without retrying logout", async () => {
+    const error = new Error("Cleanup failed");
+    client.logout.mockRejectedValueOnce(error);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await expect(runAction()).rejects.toBe(error);
+
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(client.logout).toHaveBeenCalledExactlyOnceWith("uid-123");
+  });
+});
+
+describe("CLI failure boundaries", () => {
+  const args = [
+    "getDevice",
+    "--email",
+    "user@example.com",
+    "--password",
+    "secret",
+    "--device-id",
+    "device-1",
+  ];
+
+  it.each([
+    undefined,
+    null,
+    false,
+    0,
+    "",
+    "failure",
+    Symbol("failure"),
+    Object.create(null),
+  ])(
+    "preserves the original rejection reason %# when cleanup also fails",
+    async (reason) => {
+      client.getDevice.mockRejectedValueOnce(reason);
+      client.logout.mockImplementationOnce(() => {
+        throw new Error("Cleanup failed");
+      });
+      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+      await expect(run(...args)).rejects.toBe(reason);
+
+      expect(log).not.toHaveBeenCalled();
+      expect(client.logout).toHaveBeenCalledExactlyOnceWith();
+    },
+  );
+
+  it.each(["serialization", "logging"])(
+    "disposes after a synchronous %s failure",
+    async (stage) => {
+      const error = new Error("Output failed");
+      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      if (stage === "serialization") {
+        client.getDevice.mockResolvedValueOnce({
+          toJSON() {
+            throw error;
+          },
+        });
+      } else {
+        log.mockImplementationOnce(() => {
+          throw error;
+        });
+      }
+      client.logout.mockRejectedValueOnce(new Error("Cleanup failed"));
+
+      await expect(run(...args)).rejects.toBe(error);
+
+      expect(client.logout).toHaveBeenCalledExactlyOnceWith();
+    },
+  );
+
+  it("awaits failed-work cleanup before rejecting with the original error", async ({
+    asyncWork,
+  }) => {
+    const error = new Error("Operation failed");
+    client.getDevice.mockRejectedValueOnce(error);
+    const cleanup = asyncWork.deferred();
+    client.logout.mockReturnValueOnce(cleanup.promise);
+    const rejected = vi.fn();
+    const operation = asyncWork.track(run(...args).catch(rejected));
+
+    await flushPromises();
+    expect(client.logout).toHaveBeenCalledExactlyOnceWith();
+    expect(rejected).not.toHaveBeenCalled();
+
+    cleanup.resolve();
+    await operation;
+    expect(rejected).toHaveBeenCalledExactlyOnceWith(error);
+  });
+
+  it("awaits rollback of a newly registered default app after factory failure", async ({
+    asyncWork,
+  }) => {
+    const existing = { name: "other" };
+    const introduced = { name: "[DEFAULT]" };
+    const error = new Error("Service initialization failed");
+    getApps
+      .mockReturnValueOnce([existing])
+      .mockReturnValueOnce([existing, introduced]);
+    createClient.mockImplementationOnce(() => {
+      throw error;
+    });
+    const rollback = asyncWork.deferred();
+    deleteApp.mockReturnValueOnce(rollback.promise);
+    const rejected = vi.fn();
+    const operation = asyncWork.track(run(...args).catch(rejected));
+
+    await flushPromises();
+    expect(deleteApp).toHaveBeenCalledExactlyOnceWith(introduced);
+    expect(rejected).not.toHaveBeenCalled();
+    expect(client.login).not.toHaveBeenCalled();
+    expect(client.logout).not.toHaveBeenCalled();
+
+    rollback.reject(new Error("Rollback failed"));
+    await operation;
+    expect(rejected).toHaveBeenCalledExactlyOnceWith(error);
+  });
+
+  it.each([{ apps: [] }, { apps: [{ name: "[DEFAULT]" }] }])(
+    "preserves preexisting apps after factory failure ($apps)",
+    async ({ apps }) => {
+      const error = new Error("Factory failed");
+      getApps.mockReturnValue(apps);
+      createClient.mockImplementationOnce(() => {
+        throw error;
+      });
+
+      await expect(run(...args)).rejects.toBe(error);
+
+      expect(deleteApp).not.toHaveBeenCalled();
+      expect(client.logout).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("CLI main", () => {
+  let originalArgv: string[];
+
+  beforeEach(() => {
+    originalArgv = process.argv;
+    process.argv = [
+      "node",
+      "equation-connect",
+      "getDevice",
+      "--email",
+      "user@example.com",
+      "--password",
+      "secret",
+      "--device-id",
+      "device-1",
+    ];
+  });
+
+  afterEach(() => {
+    process.argv = originalArgv;
+  });
+
+  it("stays pending through login and cleanup, resolving only after cleanup", async ({
+    asyncWork,
+  }) => {
+    const login = asyncWork.deferred();
+    const logout = asyncWork.deferred();
+    client.login.mockReturnValueOnce(
+      login.promise.then(() => ({ uid: "uid-123" })),
+    );
+    client.logout.mockReturnValueOnce(logout.promise);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const resolved = vi.fn();
+    const operation = asyncWork.track(main().then(resolved));
+
+    await flushPromises();
+    expect(client.login).toHaveBeenCalledTimes(1);
+    expect(client.getDevice).not.toHaveBeenCalled();
+    expect(resolved).not.toHaveBeenCalled();
+
+    login.resolve();
+    await flushPromises();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(client.logout).toHaveBeenCalledExactlyOnceWith("uid-123");
+    expect(resolved).not.toHaveBeenCalled();
+
+    logout.resolve();
+    await operation;
+    expect(resolved).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+
+  it("propagates runtime rejection without reporting or changing process status", async () => {
+    const error = new Error("Login failed");
+    const exitCode = process.exitCode;
+    client.login.mockRejectedValueOnce(error);
+    const report = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    await expect(main()).rejects.toBe(error);
+
+    expect(client.logout).toHaveBeenCalledExactlyOnceWith();
+    expect(report).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(exitCode);
+  });
+});
+
+describe("CLI executable error reporting", () => {
+  beforeEach(() => {
+    const exitCode = process.exitCode;
+    onTestFinished(() => {
+      process.exitCode = exitCode;
+    });
+  });
+
+  it.each([
+    ["Error", new Error("Runtime failed"), "Runtime failed"],
+    ["string", "Runtime failed", "Runtime failed"],
+    ["undefined", undefined, "undefined"],
+    ["null", null, "null"],
+    ["false", false, "false"],
+    ["zero", 0, "0"],
+    ["symbol", Symbol("failure"), "Symbol(failure)"],
+    ["noncoercible", Object.create(null), "Unknown error"],
+    ["empty message", new Error(""), "Unknown error"],
+    ["empty string", "", "Unknown error"],
+  ])(
+    "reports a %s rejection once and marks the process as failed",
+    (_reason, error, description) => {
+      const report = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+
+      reportError(error);
+
+      expect(report).toHaveBeenCalledExactlyOnceWith(`error: ${description}`);
+      expect(process.exitCode).toBe(1);
+    },
+  );
+
+  it.each(["throwing", "noncoercible"])(
+    "handles an Error with a %s message without throwing",
+    (kind) => {
+      const error = new Error();
+      Object.defineProperty(error, "message", {
+        get() {
+          if (kind === "throwing") throw new Error("Message extraction failed");
+          return Object.create(null);
+        },
+      });
+      const report = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+
+      reportError(error);
+
+      expect(report).toHaveBeenCalledExactlyOnceWith("error: Unknown error");
+      expect(process.exitCode).toBe(1);
+    },
+  );
 });
 
 describe("CLI option validation", () => {
@@ -547,25 +912,21 @@ describe.each([
         value,
       );
 
-    it("waits before printing success and logging out", async () => {
-      let confirmWrite!: () => void;
-      client[method].mockReturnValueOnce(
-        new Promise<void>((resolve) => {
-          confirmWrite = resolve;
-        }),
-      );
+    it("waits before printing success and logging out", async ({
+      asyncWork,
+    }) => {
+      const write = asyncWork.deferred();
+      client[method].mockReturnValueOnce(write.promise);
       const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-      const operation = runSetter();
+      const operation = asyncWork.track(runSetter());
 
-      try {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        expect(client[method]).toHaveBeenCalledTimes(1);
-        expect(log).not.toHaveBeenCalled();
-        expect(client.logout).not.toHaveBeenCalled();
-      } finally {
-        confirmWrite();
-        await operation;
-      }
+      await flushPromises();
+      expect(client[method]).toHaveBeenCalledTimes(1);
+      expect(log).not.toHaveBeenCalled();
+      expect(client.logout).not.toHaveBeenCalled();
+
+      write.resolve();
+      await operation;
       expect(log).toHaveBeenCalledExactlyOnceWith(
         JSON.stringify(result, null, 2),
       );

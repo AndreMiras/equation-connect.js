@@ -129,9 +129,23 @@ const login = async (
 };
 
 const logout = async (deps: FirebaseContext, uid?: string) => {
-  if (uid) await cleanUserTokens(deps, uid);
-  await signOut(deps.auth);
-  await deleteApp(deps.app);
+  let failed = false;
+  let firstError: unknown;
+  for (const step of [
+    () => (uid ? cleanUserTokens(deps, uid) : undefined),
+    () => signOut(deps.auth),
+    () => deleteApp(deps.app),
+  ]) {
+    try {
+      await step();
+    } catch (error) {
+      if (!failed) {
+        failed = true;
+        firstError = error;
+      }
+    }
+  }
+  if (failed) throw firstError;
 };
 
 const getUser = async (deps: FirebaseContext, uid: string) => {
@@ -753,6 +767,12 @@ const createClient = (
     auth: deps.auth,
     database: deps.database,
     login: (email: string, password: string) => login(deps, email, password),
+    /**
+     * Optionally deduplicates push tokens, then signs out and deletes the app.
+     * Later teardown stages are attempted even if an earlier stage rejects;
+     * rejects with the first failure unchanged. Pending stages are awaited
+     * without a deadline. Omit the UID to skip token maintenance.
+     */
     logout: (uid?: string) => logout(deps, uid),
     cleanUserTokens: (uid: string) => cleanUserTokens(deps, uid),
     getUser: (uid: string) => getUser(deps, uid),

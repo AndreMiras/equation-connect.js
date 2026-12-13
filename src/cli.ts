@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { Command, InvalidArgumentError, Option } from "commander";
+import { deleteApp, getApps } from "firebase/app";
 
 import { createClient } from "./library";
+import type { Client } from "./library";
 import type { DailyEnergyHistoryType } from "./types";
 import { DeviceMode, DeviceStatus, FirebaseConfig } from "./types";
 
@@ -65,14 +67,48 @@ const parseCalendarDate = (value: string): Date => {
   return date;
 };
 
-const initializeCommand = async (options: {
-  email: string;
-  password: string;
-  config: string;
-}) => {
-  const client = createClient(parseConfig(options.config));
-  const user = await client.login(options.email, options.password);
-  return { client, user };
+const runCommand = async (
+  options: { email: string; password: string; config: string },
+  action: (
+    client: Client,
+    user: Awaited<ReturnType<Client["login"]>>,
+  ) => Promise<unknown>,
+): Promise<void> => {
+  const existingApps = new Set(getApps());
+  let client: Client;
+  try {
+    client = createClient(parseConfig(options.config));
+  } catch (error) {
+    // The synchronous factory can throw after registering its default app.
+    const app = getApps().find(
+      (app) => app.name === "[DEFAULT]" && !existingApps.has(app),
+    );
+    if (app) {
+      try {
+        await deleteApp(app);
+      } catch {
+        // Preserve the acquisition failure if rollback also fails.
+      }
+    }
+    throw error;
+  }
+
+  let uid: string;
+  try {
+    const user = await client.login(options.email, options.password);
+    uid = user.uid;
+    const result = await action(client, user);
+    console.log(JSON.stringify(result, null, 2));
+  } catch (error) {
+    try {
+      // Failed work skips database-dependent push-token maintenance.
+      await client.logout();
+    } catch {
+      // Login, operation, and output failures take precedence over cleanup.
+    }
+    throw error;
+  }
+  await client.logout(uid);
 };
 
 const createProgram = (): Command => {
@@ -88,10 +124,10 @@ const createProgram = (): Command => {
       program.command("login").description("Sign in and retrieve user info"),
     ),
   ).action(async (options) => {
-    const { client, user } = await initializeCommand(options);
-    const userInfo = await client.getUser(user.uid);
-    console.log(JSON.stringify({ uid: user.uid, ...userInfo }, null, 2));
-    await client.logout(user.uid);
+    await runCommand(options, async (client, user) => {
+      const userInfo = await client.getUser(user.uid);
+      return { uid: user.uid, ...userInfo };
+    });
   });
 
   // Getter commands that only need auth
@@ -106,10 +142,7 @@ const createProgram = (): Command => {
     addConfigOption(
       addAuthOptions(program.command(commandName).description(description)),
     ).action(async (options) => {
-      const { client, user } = await initializeCommand(options);
-      const result = await getter(client, user.uid);
-      console.log(JSON.stringify(result, null, 2));
-      await client.logout(user.uid);
+      await runCommand(options, (client, user) => getter(client, user.uid));
     });
   });
 
@@ -127,10 +160,7 @@ const createProgram = (): Command => {
         addAuthOptions(program.command(commandName).description(description)),
       ),
     ).action(async (options) => {
-      const { client, user } = await initializeCommand(options);
-      const result = await getter(client, options.deviceId);
-      console.log(JSON.stringify(result, null, 2));
-      await client.logout(user.uid);
+      await runCommand(options, (client) => getter(client, options.deviceId));
     });
   });
 
@@ -162,8 +192,7 @@ const createProgram = (): Command => {
       });
     }
 
-    const { client, user } = await initializeCommand(options);
-    try {
+    await runCommand(options, async (client) => {
       const history: Record<string, DailyEnergyHistoryType | null> = {};
       for (
         const date = new Date(options.from.getTime());
@@ -178,13 +207,8 @@ const createProgram = (): Command => {
             date.getUTCDate(),
           );
       }
-      console.log(JSON.stringify(history, null, 2));
-    } catch (error) {
-      // Avoid database-dependent token cleanup and preserve the original error.
-      await client.logout().catch(() => undefined);
-      throw error;
-    }
-    await client.logout(user.uid);
+      return history;
+    });
   });
 
   // Getter commands that need installation + zone IDs
@@ -215,14 +239,9 @@ const createProgram = (): Command => {
         ),
       ),
     ).action(async (options) => {
-      const { client, user } = await initializeCommand(options);
-      const result = await getter(
-        client,
-        options.installationId,
-        options.zoneId,
+      await runCommand(options, (client) =>
+        getter(client, options.installationId, options.zoneId),
       );
-      console.log(JSON.stringify(result, null, 2));
-      await client.logout(user.uid);
     });
   });
 
@@ -238,11 +257,11 @@ const createProgram = (): Command => {
       ),
     ),
   ).action(async (options) => {
-    const { client, user } = await initializeCommand(options);
-    const power = options.value === "true";
-    await client.setDevicePower(options.deviceId, power);
-    console.log(JSON.stringify({ power }, null, 2));
-    await client.logout(user.uid);
+    await runCommand(options, async (client) => {
+      const power = options.value === "true";
+      await client.setDevicePower(options.deviceId, power);
+      return { power };
+    });
   });
 
   // Command: setDevicePreset
@@ -259,11 +278,11 @@ const createProgram = (): Command => {
       ),
     ),
   ).action(async (options) => {
-    const { client, user } = await initializeCommand(options);
-    const status = options.value as DeviceStatus;
-    await client.setDevicePreset(options.deviceId, status);
-    console.log(JSON.stringify({ status }, null, 2));
-    await client.logout(user.uid);
+    await runCommand(options, async (client) => {
+      const status = options.value as DeviceStatus;
+      await client.setDevicePreset(options.deviceId, status);
+      return { status };
+    });
   });
 
   // Command: setDeviceTemperature
@@ -280,10 +299,10 @@ const createProgram = (): Command => {
       ),
     ),
   ).action(async (options) => {
-    const { client, user } = await initializeCommand(options);
-    await client.updateDeviceTemperature(options.deviceId, options.value);
-    console.log(JSON.stringify({ temp: options.value }, null, 2));
-    await client.logout(user.uid);
+    await runCommand(options, async (client) => {
+      await client.updateDeviceTemperature(options.deviceId, options.value);
+      return { temp: options.value };
+    });
   });
 
   // Command: setDeviceMode
@@ -300,23 +319,37 @@ const createProgram = (): Command => {
       ),
     ),
   ).action(async (options) => {
-    const { client, user } = await initializeCommand(options);
-    const mode = options.value as DeviceMode;
-    await client.setDeviceMode(options.deviceId, mode);
-    console.log(JSON.stringify({ mode }, null, 2));
-    await client.logout(user.uid);
+    await runCommand(options, async (client) => {
+      const mode = options.value as DeviceMode;
+      await client.setDeviceMode(options.deviceId, mode);
+      return { mode };
+    });
   });
 
   return program;
 };
 
-const main = (): void => {
+const main = async (): Promise<void> => {
   const program = createProgram();
-  program.parse(process.argv);
+  await program.parseAsync(process.argv);
+};
+
+const describeError = (error: unknown): string => {
+  try {
+    const description = String(error instanceof Error ? error.message : error);
+    return description || "Unknown error";
+  } catch {
+    return "Unknown error";
+  }
+};
+
+const reportError = (error: unknown): void => {
+  process.exitCode = 1;
+  console.error(`error: ${describeError(error)}`);
 };
 
 if (require.main === module) {
-  main();
+  main().catch(reportError);
 }
 
-export { createProgram, main };
+export { createProgram, main, reportError };

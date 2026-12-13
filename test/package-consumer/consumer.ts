@@ -14,8 +14,10 @@ import {
   type MonthlyEnergyHistoryType,
   type YearlyEnergyHistoryType,
 } from "equation-connect";
+import { main } from "equation-connect/dist/cli";
 
 const factory: (config?: FirebaseConfig) => Client = createClient;
+const execute: () => Promise<void> = main;
 const devicePath: string = deviceDataByIdPath("device-1");
 const mode: DeviceMode = DeviceMode.Auto;
 const status: DeviceStatus = DeviceStatus.Comfort;
@@ -42,6 +44,7 @@ const kWh: number | undefined = energyStats?.kw_h;
 
 void [
   factory,
+  execute,
   controls,
   devicePath,
   mode,
