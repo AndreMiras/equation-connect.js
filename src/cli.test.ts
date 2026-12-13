@@ -30,6 +30,10 @@ beforeEach(() => {
   client.login.mockResolvedValue({ uid: "uid-123" });
   client.logout.mockResolvedValue(undefined);
   client.getDeviceDailyEnergy.mockReset().mockResolvedValue(null);
+  client.setDevicePower.mockReset().mockResolvedValue(undefined);
+  client.setDevicePreset.mockReset().mockResolvedValue(undefined);
+  client.updateDeviceTemperature.mockReset().mockResolvedValue(undefined);
+  client.setDeviceMode.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -230,6 +234,86 @@ describe("CLI actions", () => {
     expect(client.logout).toHaveBeenCalledWith("uid-123");
   });
 });
+
+describe.each([
+  {
+    command: "setDevicePower",
+    method: "setDevicePower",
+    value: "true",
+    result: { power: true },
+  },
+  {
+    command: "setDevicePreset",
+    method: "setDevicePreset",
+    value: "eco",
+    result: { status: "eco" },
+  },
+  {
+    command: "setDeviceTemperature",
+    method: "updateDeviceTemperature",
+    value: "21.5",
+    result: { temp: 21.5 },
+  },
+  {
+    command: "setDeviceMode",
+    method: "setDeviceMode",
+    value: "auto",
+    result: { mode: "auto" },
+  },
+] as const)(
+  "$command write completion",
+  ({ command, method, value, result }) => {
+    const runSetter = () =>
+      run(
+        command,
+        "--email",
+        "user@example.com",
+        "--password",
+        "secret",
+        "--device-id",
+        "device-1",
+        "--value",
+        value,
+      );
+
+    it("waits before printing success and logging out", async () => {
+      let confirmWrite!: () => void;
+      client[method].mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          confirmWrite = resolve;
+        }),
+      );
+      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      const operation = runSetter();
+
+      try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(client[method]).toHaveBeenCalledTimes(1);
+        expect(log).not.toHaveBeenCalled();
+        expect(client.logout).not.toHaveBeenCalled();
+      } finally {
+        confirmWrite();
+        await operation;
+      }
+      expect(log).toHaveBeenCalledExactlyOnceWith(
+        JSON.stringify(result, null, 2),
+      );
+      expect(client.logout).toHaveBeenCalledExactlyOnceWith("uid-123");
+      expect(log.mock.invocationCallOrder[0]).toBeLessThan(
+        client.logout.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("propagates a write rejection without printing success", async () => {
+      const error = new Error("Write permission denied");
+      client[method].mockRejectedValueOnce(error);
+      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+      await expect(runSetter()).rejects.toBe(error);
+      expect(log).not.toHaveBeenCalled();
+    });
+  },
+);
 
 describe("CLI energy history", () => {
   const runEnergy = (...args: string[]) => {

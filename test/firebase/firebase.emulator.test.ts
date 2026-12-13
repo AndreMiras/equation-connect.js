@@ -187,40 +187,35 @@ it("authenticates, reads energy history, and controls devices and zones through 
     ).toBeNull();
     expect(await client.getDeviceYearlyEnergy("device-1", 2025)).toBeNull();
 
-    client.setDevicePower("device-1", true);
-    await expect
-      .poll(
-        async () =>
-          (
-            await get(ref(client.database, "devices/device-1/data/power"))
-          ).val(),
-        { interval: 25, timeout: 5_000 },
-      )
-      .toBe(true);
+    await client.setDevicePower("device-1", true);
+    expect(
+      (await get(ref(client.database, "devices/device-1/data/power"))).val(),
+    ).toBe(true);
 
     await update(ref(client.database, "devices/device-1/data"), {
       power: false,
     });
     await client.setZonePower("installation-1", "zone-1", true);
 
-    await expect
-      .poll(
-        async () => {
-          const state = (await get(ref(client.database))).val();
-          return {
-            device1: state.devices["device-1"].data.power,
-            device2: state.devices["device-2"].data.power,
-            zone: state.installations2["installation-1"].zones["zone-1"].power,
-          };
-        },
-        { interval: 25, timeout: 5_000 },
-      )
-      .toEqual({ device1: true, device2: true, zone: true });
+    const poweredState = (await get(ref(client.database))).val();
+    expect({
+      device1: poweredState.devices["device-1"].data.power,
+      device2: poweredState.devices["device-2"].data.power,
+      zone: poweredState.installations2["installation-1"].zones["zone-1"].power,
+    }).toEqual({ device1: true, device2: true, zone: true });
 
     const expectedState = (await get(ref(client.database))).val();
     await client.setZoneBacklight("installation-1", "zone-1", 0);
     expectedState.devices["device-1"].data.backlight = 0;
     expectedState.devices["device-2"].data.backlight = 0;
+    expect((await get(ref(client.database))).val()).toEqual(expectedState);
+
+    await client.setInstallationPower("installation-1", false);
+    expectedState.devices["device-1"].data.power = false;
+    expectedState.devices["device-2"].data.power = false;
+    expectedState.installations2["installation-1"].zones["zone-1"].power =
+      false;
+    expectedState.installations2["installation-1"].power = false;
     expect((await get(ref(client.database))).val()).toEqual(expectedState);
 
     await client.setZoneBacklightOn("installation-1", "zone-1", 6);

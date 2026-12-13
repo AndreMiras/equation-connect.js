@@ -20,6 +20,12 @@ const devicePath: string = deviceDataByIdPath("device-1");
 const mode: DeviceMode = DeviceMode.Auto;
 const status: DeviceStatus = DeviceStatus.Comfort;
 declare const client: Client;
+type WriteMethod = Extract<keyof Client, `set${string}` | `update${string}`>;
+const controls: {
+  [Method in WriteMethod]: (
+    ...args: Parameters<Client[Method]>
+  ) => Promise<void>;
+} = client;
 const device: Promise<DeviceType> = client.getDevice("device-1");
 const dailyEnergy: Promise<DailyEnergyHistoryType | null> =
   client.getDeviceDailyEnergy("device-1", 2026, 12, 10);
@@ -36,6 +42,7 @@ const kWh: number | undefined = energyStats?.kw_h;
 
 void [
   factory,
+  controls,
   devicePath,
   mode,
   status,

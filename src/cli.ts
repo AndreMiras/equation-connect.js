@@ -222,7 +222,7 @@ const createProgram = (): Command => {
   ).action(async (options) => {
     const { client, user } = await initializeCommand(options);
     const power = options.value === "true";
-    client.setDevicePower(options.deviceId, power);
+    await client.setDevicePower(options.deviceId, power);
     console.log(JSON.stringify({ power }, null, 2));
     await client.logout(user.uid);
   });
@@ -259,7 +259,7 @@ const createProgram = (): Command => {
     ),
   ).action(async (options) => {
     const { client, user } = await initializeCommand(options);
-    client.updateDeviceTemperature(options.deviceId, options.value);
+    await client.updateDeviceTemperature(options.deviceId, options.value);
     console.log(JSON.stringify({ temp: options.value }, null, 2));
     await client.logout(user.uid);
   });
@@ -276,7 +276,7 @@ const createProgram = (): Command => {
   ).action(async (options) => {
     const { client, user } = await initializeCommand(options);
     const mode = options.value as DeviceMode;
-    client.setDeviceMode(options.deviceId, mode);
+    await client.setDeviceMode(options.deviceId, mode);
     console.log(JSON.stringify({ mode }, null, 2));
     await client.logout(user.uid);
   });

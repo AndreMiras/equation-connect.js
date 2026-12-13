@@ -64,6 +64,35 @@ const getUpdateCalls = () =>
     }))
     .sort((left, right) => left.path.localeCompare(right.path));
 
+const snapshot = (value: unknown) => ({ val: () => value }) as DataSnapshot;
+
+const deferredWrite = () => {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<void>((fulfill, fail) => {
+    resolve = fulfill;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+};
+
+// Let promise continuations run before checking that a later stage has not begun.
+const flushPromises = () =>
+  new Promise<void>((resolve) => setImmediate(resolve));
+
+const controlWrites = (...paths: string[]) => {
+  const writes = Object.fromEntries(
+    paths.map((path) => [path, deferredWrite()]),
+  );
+  vi.mocked(update).mockImplementation((reference) => {
+    const path = (reference as { path: string }).path;
+    const write = writes[path];
+    if (!write) throw new Error(`Unexpected write: ${path}`);
+    return write.promise;
+  });
+  return writes;
+};
+
 describe("library", () => {
   describe("userByUidPath", () => {
     it("returns user path for given uid", () => {
@@ -199,7 +228,78 @@ describe("library", () => {
 
     beforeEach(() => {
       vi.clearAllMocks();
+      vi.mocked(get).mockReset();
+      vi.mocked(update).mockReset().mockResolvedValue(undefined);
+      vi.mocked(set).mockReset().mockResolvedValue(undefined);
       client = createClient();
+    });
+
+    describe.each([
+      ["updateDevice", () => client.updateDevice("dev-1", { power: true })],
+      [
+        "updateZone",
+        () => client.updateZone("inst-1", "zone-1", { power: true }),
+      ],
+      [
+        "updateDeviceTemperature",
+        () => client.updateDeviceTemperature("dev-1", 21),
+      ],
+      ["setDevicePower", () => client.setDevicePower("dev-1", true)],
+      ["setDevicePowerOn", () => client.setDevicePowerOn("dev-1")],
+      ["setDevicePowerOff", () => client.setDevicePowerOff("dev-1")],
+      ["setDeviceBacklight", () => client.setDeviceBacklight("dev-1", 3)],
+      ["setDeviceBacklightOn", () => client.setDeviceBacklightOn("dev-1", 3)],
+      [
+        "setDeviceNominalPower",
+        () => client.setDeviceNominalPower("dev-1", 1250),
+      ],
+      ["setDeviceTimer", () => client.setDeviceTimer("dev-1", true, 21, 60)],
+      [
+        "setDeviceWindowOpenMode",
+        () => client.setDeviceWindowOpenMode("dev-1", true),
+      ],
+      ["setDevicePIRMode", () => client.setDevicePIRMode("dev-1", true)],
+      ["setDeviceIceMode", () => client.setDeviceIceMode("dev-1", true)],
+      ["setDeviceBlockLocal", () => client.setDeviceBlockLocal("dev-1", true)],
+      [
+        "setDeviceBlockRemote",
+        () => client.setDeviceBlockRemote("dev-1", true),
+      ],
+      ["setDeviceBuzzer", () => client.setDeviceBuzzer("dev-1", true)],
+      [
+        "setDeviceUserMode",
+        () => client.setDeviceUserMode("dev-1", true, 10, 25, "1234"),
+      ],
+      ["setDevicePilotMode", () => client.setDevicePilotMode("dev-1", true)],
+      ["setDeviceMode", () => client.setDeviceMode("dev-1", DeviceMode.Manual)],
+      ["setZonePowerOn", () => client.setZonePowerOn("inst-1", "zone-1")],
+      ["setZonePowerOff", () => client.setZonePowerOff("inst-1", "zone-1")],
+    ] as const)("%s write completion", (_method, write) => {
+      it("stays pending until Firebase confirms the write", async () => {
+        const pending = deferredWrite();
+        vi.mocked(update).mockReturnValueOnce(pending.promise);
+        const resolved = vi.fn();
+        const operation = write().then(resolved);
+
+        try {
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(1);
+          expect(get).not.toHaveBeenCalled();
+          expect(resolved).not.toHaveBeenCalled();
+        } finally {
+          pending.resolve();
+          await operation;
+        }
+        expect(resolved).toHaveBeenCalledExactlyOnceWith(undefined);
+      });
+
+      it("propagates the original Firebase write rejection", async () => {
+        const error = new Error("Permission denied");
+        vi.mocked(update).mockRejectedValueOnce(error);
+
+        await expect(write()).rejects.toBe(error);
+        expect(update).toHaveBeenCalledTimes(1);
+      });
     });
 
     describe("updateDevice", () => {
@@ -684,6 +784,50 @@ describe("library", () => {
     });
 
     describe("setDevicePreset", () => {
+      it("waits for the preset write after reading the device", async () => {
+        vi.mocked(get).mockResolvedValueOnce(
+          snapshot({ data: { comfort: 21 } }),
+        );
+        const pending = deferredWrite();
+        vi.mocked(update).mockReturnValueOnce(pending.promise);
+        const resolved = vi.fn();
+        const operation = client
+          .setDevicePreset("dev-1", DeviceStatus.Comfort)
+          .then(resolved);
+
+        try {
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(1);
+          expect(resolved).not.toHaveBeenCalled();
+        } finally {
+          pending.resolve();
+          await operation;
+        }
+        expect(resolved).toHaveBeenCalledExactlyOnceWith(undefined);
+      });
+
+      it("propagates a device-read rejection without writing", async () => {
+        const error = new Error("Device read failed");
+        vi.mocked(get).mockRejectedValueOnce(error);
+
+        await expect(
+          client.setDevicePreset("dev-1", DeviceStatus.Comfort),
+        ).rejects.toBe(error);
+        expect(update).not.toHaveBeenCalled();
+      });
+
+      it("propagates a preset-write rejection", async () => {
+        const error = new Error("Preset write failed");
+        vi.mocked(get).mockResolvedValueOnce(
+          snapshot({ data: { comfort: 21 } }),
+        );
+        vi.mocked(update).mockRejectedValueOnce(error);
+
+        await expect(
+          client.setDevicePreset("dev-1", DeviceStatus.Comfort),
+        ).rejects.toBe(error);
+      });
+
       it("reads device and updates with preset temperature", async () => {
         const mockDevice = {
           data: { comfort: 21, eco: 18, ice: 7, status: "eco" },
@@ -699,6 +843,160 @@ describe("library", () => {
           temp: 21,
           status: "comfort",
         });
+      });
+    });
+
+    describe.each([
+      ["setZonePower", () => client.setZonePower("inst-1", "zone-1", true)],
+      [
+        "setZonePreset",
+        () => client.setZonePreset("inst-1", "zone-1", DeviceStatus.Comfort),
+      ],
+      [
+        "setZoneMode",
+        () => client.setZoneMode("inst-1", "zone-1", DeviceMode.Auto),
+      ],
+      ["setZoneIceMode", () => client.setZoneIceMode("inst-1", "zone-1", true)],
+      [
+        "setZoneBlockLocal",
+        () => client.setZoneBlockLocal("inst-1", "zone-1", true),
+      ],
+      [
+        "setZoneBlockRemote",
+        () => client.setZoneBlockRemote("inst-1", "zone-1", true),
+      ],
+      ["setZoneBuzzer", () => client.setZoneBuzzer("inst-1", "zone-1", true)],
+    ] as const)("%s compound completion", (method, write) => {
+      const zonePath = "installations2/inst-1/zones/zone-1";
+      const device1Path = "devices/dev-1/data";
+      const device2Path = "devices/dev-2/data";
+
+      beforeEach(() => {
+        vi.mocked(get)
+          .mockResolvedValueOnce(
+            snapshot({
+              comfort: 20,
+              devices: { "dev-1": true, "dev-2": false },
+              zones: { nested: { devices: { "dev-3": true } } },
+            }),
+          )
+          .mockResolvedValueOnce(snapshot({ data: { comfort: 21 } }))
+          .mockResolvedValueOnce(snapshot({ data: { comfort: 22 } }));
+      });
+
+      it("waits for every device, then waits for zone metadata", async () => {
+        const writes = controlWrites(device1Path, device2Path, zonePath);
+        const resolved = vi.fn();
+        const operation = write().then(resolved);
+
+        try {
+          await flushPromises();
+          expect(getUpdateCalls().map(({ path }) => path)).toEqual([
+            device1Path,
+            device2Path,
+          ]);
+          writes[device2Path].resolve();
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(2);
+          expect(resolved).not.toHaveBeenCalled();
+
+          writes[device1Path].resolve();
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(3);
+          expect(resolved).not.toHaveBeenCalled();
+          if (method === "setZonePreset") {
+            expect(getUpdateCalls()).toEqual([
+              {
+                path: device1Path,
+                data: {
+                  power: true,
+                  mode: "manual",
+                  temp: 21,
+                  status: "comfort",
+                },
+              },
+              {
+                path: device2Path,
+                data: {
+                  power: true,
+                  mode: "manual",
+                  temp: 22,
+                  status: "comfort",
+                },
+              },
+              {
+                path: zonePath,
+                data: {
+                  power: true,
+                  mode: "manual",
+                  temp: 20,
+                  status: "comfort",
+                },
+              },
+            ]);
+          }
+        } finally {
+          Object.values(writes).forEach(({ resolve }) => resolve());
+          await operation;
+        }
+        expect(resolved).toHaveBeenCalledExactlyOnceWith(undefined);
+      });
+
+      it("rejects before a pending sibling finishes and skips the zone patch", async () => {
+        const writes = controlWrites(device1Path, device2Path, zonePath);
+        const error = new Error("Device write failed");
+        const rejection = expect(write()).rejects.toBe(error);
+
+        try {
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(2);
+          writes[device1Path].reject(error);
+          await rejection;
+          expect(update).toHaveBeenCalledTimes(2);
+
+          // A later sibling rejection is observed by Promise.all as well.
+          writes[device2Path].reject(new Error("Sibling write failed"));
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(2);
+        } finally {
+          Object.values(writes).forEach(({ resolve }) => resolve());
+        }
+      });
+
+      it("propagates a final zone-write rejection after successful devices", async () => {
+        const writes = controlWrites(device1Path, device2Path, zonePath);
+        const error = new Error("Zone write failed");
+        const rejection = expect(write()).rejects.toBe(error);
+
+        try {
+          writes[device1Path].resolve();
+          writes[device2Path].resolve();
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(3);
+          writes[zonePath].reject(error);
+          await rejection;
+        } finally {
+          Object.values(writes).forEach(({ resolve }) => resolve());
+        }
+      });
+
+      it("still awaits the zone patch with no member devices", async () => {
+        vi.mocked(get)
+          .mockReset()
+          .mockResolvedValueOnce(snapshot({ comfort: 20 }));
+        const writes = controlWrites(zonePath);
+        const resolved = vi.fn();
+        const operation = write().then(resolved);
+
+        try {
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(1);
+          expect(resolved).not.toHaveBeenCalled();
+        } finally {
+          writes[zonePath].resolve();
+          await operation;
+        }
+        expect(resolved).toHaveBeenCalledExactlyOnceWith(undefined);
       });
     });
 
@@ -1135,6 +1433,143 @@ describe("library", () => {
     });
 
     describe("setInstallationPower", () => {
+      const installationPath = "installations2/inst-1";
+      const zone1Path = `${installationPath}/zones/zone-1`;
+      const zone2Path = `${installationPath}/zones/zone-2`;
+      const device1Path = "devices/dev-1/data";
+      const device2Path = "devices/dev-2/data";
+
+      const prepareWrites = () => {
+        vi.mocked(get)
+          .mockResolvedValueOnce(
+            snapshot({ zones: { "zone-1": {}, "zone-2": {} } }),
+          )
+          .mockResolvedValueOnce(snapshot({ devices: { "dev-1": true } }))
+          .mockResolvedValueOnce(snapshot({ devices: { "dev-2": false } }));
+        return controlWrites(
+          device1Path,
+          device2Path,
+          zone1Path,
+          zone2Path,
+          installationPath,
+        );
+      };
+
+      it("awaits both complete zone chains and the final installation write", async () => {
+        const writes = prepareWrites();
+        const resolved = vi.fn();
+        const operation = client
+          .setInstallationPower("inst-1", true)
+          .then(resolved);
+
+        try {
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(2);
+          writes[device1Path].resolve();
+          await flushPromises();
+          expect(getUpdateCalls().map(({ path }) => path)).toEqual([
+            device1Path,
+            device2Path,
+            zone1Path,
+          ]);
+          writes[zone1Path].resolve();
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(3);
+
+          writes[device2Path].resolve();
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(4);
+          expect(resolved).not.toHaveBeenCalled();
+          writes[zone2Path].resolve();
+          await flushPromises();
+          expect(update).toHaveBeenLastCalledWith(
+            { path: installationPath },
+            { power: true },
+          );
+          expect(update).toHaveBeenCalledTimes(5);
+          expect(resolved).not.toHaveBeenCalled();
+        } finally {
+          Object.values(writes).forEach(({ resolve }) => resolve());
+          await operation;
+        }
+        expect(resolved).toHaveBeenCalledExactlyOnceWith(undefined);
+      });
+
+      it.each(["device", "zone"])(
+        "propagates a %s failure while another zone continues",
+        async (stage) => {
+          const writes = prepareWrites();
+          const error = new Error("Zone operation failed");
+          const rejection = expect(
+            client.setInstallationPower("inst-1", true),
+          ).rejects.toBe(error);
+
+          try {
+            await flushPromises();
+            if (stage === "zone") {
+              writes[device1Path].resolve();
+              await flushPromises();
+            }
+            writes[stage === "device" ? device1Path : zone1Path].reject(error);
+            await rejection;
+
+            // The other zone still completes its own devices and metadata.
+            writes[device2Path].resolve();
+            await flushPromises();
+            writes[zone2Path].resolve();
+            await flushPromises();
+            expect(getUpdateCalls().map(({ path }) => path)).toEqual([
+              device1Path,
+              device2Path,
+              ...(stage === "zone" ? [zone1Path] : []),
+              zone2Path,
+            ]);
+          } finally {
+            Object.values(writes).forEach(({ resolve }) => resolve());
+          }
+        },
+      );
+
+      it("propagates the final installation-write rejection", async () => {
+        const writes = prepareWrites();
+        const error = new Error("Installation write failed");
+        const rejection = expect(
+          client.setInstallationPower("inst-1", true),
+        ).rejects.toBe(error);
+
+        try {
+          writes[device1Path].resolve();
+          writes[device2Path].resolve();
+          writes[zone1Path].resolve();
+          writes[zone2Path].resolve();
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(5);
+          writes[installationPath].reject(error);
+          await rejection;
+        } finally {
+          Object.values(writes).forEach(({ resolve }) => resolve());
+        }
+      });
+
+      it("awaits the installation patch when there are no zones", async () => {
+        vi.mocked(get).mockResolvedValueOnce(snapshot({}));
+        const writes = controlWrites(installationPath);
+        const resolved = vi.fn();
+        const operation = client
+          .setInstallationPower("inst-1", false)
+          .then(resolved);
+
+        try {
+          await flushPromises();
+          expect(update).toHaveBeenCalledTimes(1);
+          expect(resolved).not.toHaveBeenCalled();
+        } finally {
+          writes[installationPath].resolve();
+          await operation;
+        }
+        expect(resolved).toHaveBeenCalledExactlyOnceWith(undefined);
+      });
+
       it("fans out power to all zones and devices then updates installation", async () => {
         const mockInstallation = {
           name: "Home",

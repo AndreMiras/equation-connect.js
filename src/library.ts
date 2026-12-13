@@ -266,15 +266,19 @@ const getInstallation = async (
  * ```ts
  * const id = '504DC27CB994706DC56BB993';
  * const temp = 20;
- * updateDevice(id, { temp });
+ * await client.updateDevice(id, { temp });
  * const power = false;
- * updateDevice(id, { power });
+ * await client.updateDevice(id, { power });
  * ```
  */
-const updateDevice = (deps: FirebaseContext, id: string, data: any): void => {
+const updateDevice = (
+  deps: FirebaseContext,
+  id: string,
+  data: any,
+): Promise<void> => {
   const path = deviceDataByIdPath(id);
   const reference = child(ref(deps.database), path);
-  update(reference, { ...data });
+  return update(reference, { ...data });
 };
 
 const updateZone = (
@@ -282,18 +286,18 @@ const updateZone = (
   installationId: string,
   id: string,
   data: any,
-): void => {
+): Promise<void> => {
   const path = zoneByIdPath(installationId, id);
   const reference = child(ref(deps.database), path);
-  update(reference, { ...data });
+  return update(reference, { ...data });
 };
 
 const updateDeviceTemperature = (
   deps: FirebaseContext,
   id: string,
   temp: number,
-): void => {
-  updateDevice(deps, id, { temp });
+): Promise<void> => {
+  return updateDevice(deps, id, { temp });
 };
 
 const setDevicePreset = async (
@@ -309,7 +313,7 @@ const setDevicePreset = async (
     temp,
     status,
   };
-  updateDevice(deps, id, { ...data });
+  return updateDevice(deps, id, { ...data });
 };
 
 /**
@@ -321,22 +325,25 @@ const setDevicePower = (
   deps: FirebaseContext,
   id: string,
   power: boolean,
-): void => {
-  updateDevice(deps, id, { power });
+): Promise<void> => {
+  return updateDevice(deps, id, { power });
 };
 
 /**
  * Turns radiator on.
  */
-const setDevicePowerOn = (deps: FirebaseContext, id: string): void => {
-  updateDevice(deps, id, { power: true });
+const setDevicePowerOn = (deps: FirebaseContext, id: string): Promise<void> => {
+  return updateDevice(deps, id, { power: true });
 };
 
 /**
  * Turns radiator off.
  */
-const setDevicePowerOff = (deps: FirebaseContext, id: string): void => {
-  updateDevice(deps, id, { power: false });
+const setDevicePowerOff = (
+  deps: FirebaseContext,
+  id: string,
+): Promise<void> => {
+  return updateDevice(deps, id, { power: false });
 };
 
 /**
@@ -347,8 +354,8 @@ const setDeviceBacklight = (
   deps: FirebaseContext,
   id: string,
   backlight: number,
-): void => {
-  updateDevice(deps, id, { backlight });
+): Promise<void> => {
+  return updateDevice(deps, id, { backlight });
 };
 
 /**
@@ -359,8 +366,8 @@ const setDeviceBacklightOn = (
   deps: FirebaseContext,
   id: string,
   backlight: number,
-): void => {
-  updateDevice(deps, id, { backlight_on: backlight });
+): Promise<void> => {
+  return updateDevice(deps, id, { backlight_on: backlight });
 };
 
 /**
@@ -372,8 +379,8 @@ const setDeviceNominalPower = (
   deps: FirebaseContext,
   id: string,
   nominal_power: number,
-): void => {
-  updateDevice(deps, id, { nominal_power });
+): Promise<void> => {
+  return updateDevice(deps, id, { nominal_power });
 };
 
 /**
@@ -424,7 +431,7 @@ const setZonePreset = async (
       setDevicePreset(deps, deviceId, status),
     ),
   );
-  updateZone(deps, installationId, id, { ...data });
+  return updateZone(deps, installationId, id, { ...data });
 };
 
 /**
@@ -440,32 +447,34 @@ const setZonePower = async (
 ): Promise<void> => {
   const zone = await getZone(deps, installationId, id);
   const devices = zone.devices || {};
-  Object.keys(devices).forEach((deviceId) =>
-    setDevicePower(deps, deviceId, power),
+  await Promise.all(
+    Object.keys(devices).map((deviceId) =>
+      setDevicePower(deps, deviceId, power),
+    ),
   );
-  updateZone(deps, installationId, id, { power });
+  return updateZone(deps, installationId, id, { power });
 };
 
 /**
- * Turns zone on.
+ * Turns zone metadata on without device fan-out.
  */
 const setZonePowerOn = (
   deps: FirebaseContext,
   installationId: string,
   id: string,
-): void => {
-  updateZone(deps, installationId, id, { power: true });
+): Promise<void> => {
+  return updateZone(deps, installationId, id, { power: true });
 };
 
 /**
- * Turns zone off.
+ * Turns zone metadata off without device fan-out.
  */
 const setZonePowerOff = (
   deps: FirebaseContext,
   installationId: string,
   id: string,
-): void => {
-  updateZone(deps, installationId, id, { power: false });
+): Promise<void> => {
+  return updateZone(deps, installationId, id, { power: false });
 };
 
 const setZoneBacklightField = async (
@@ -519,8 +528,8 @@ const setDeviceTimer = (
   timerMode: boolean,
   timerTemp: number,
   timerTime: number,
-): void => {
-  updateDevice(deps, id, {
+): Promise<void> => {
+  return updateDevice(deps, id, {
     timer_mode: timerMode,
     timer_temp: timerTemp,
     timer_time: timerTime,
@@ -532,8 +541,8 @@ const setDeviceWindowOpenMode = (
   deps: FirebaseContext,
   id: string,
   enabled: boolean,
-): void => {
-  updateDevice(deps, id, { windows_open_mode: enabled });
+): Promise<void> => {
+  return updateDevice(deps, id, { windows_open_mode: enabled });
 };
 
 /** Enables or disables PIR (presence detection) mode. */
@@ -541,8 +550,8 @@ const setDevicePIRMode = (
   deps: FirebaseContext,
   id: string,
   enabled: boolean,
-): void => {
-  updateDevice(deps, id, { pir_mode: enabled });
+): Promise<void> => {
+  return updateDevice(deps, id, { pir_mode: enabled });
 };
 
 /** Enables or disables ice (anti-frost) mode. */
@@ -550,8 +559,8 @@ const setDeviceIceMode = (
   deps: FirebaseContext,
   id: string,
   enabled: boolean,
-): void => {
-  updateDevice(deps, id, { ice_mode: enabled });
+): Promise<void> => {
+  return updateDevice(deps, id, { ice_mode: enabled });
 };
 
 /** Blocks or unblocks physical button control on the device. */
@@ -559,8 +568,8 @@ const setDeviceBlockLocal = (
   deps: FirebaseContext,
   id: string,
   blocked: boolean,
-): void => {
-  updateDevice(deps, id, { block_local: blocked });
+): Promise<void> => {
+  return updateDevice(deps, id, { block_local: blocked });
 };
 
 /** Blocks or unblocks remote control of the device. */
@@ -568,8 +577,8 @@ const setDeviceBlockRemote = (
   deps: FirebaseContext,
   id: string,
   blocked: boolean,
-): void => {
-  updateDevice(deps, id, { block_remote: blocked });
+): Promise<void> => {
+  return updateDevice(deps, id, { block_remote: blocked });
 };
 
 /** Enables or disables the device buzzer. */
@@ -577,8 +586,8 @@ const setDeviceBuzzer = (
   deps: FirebaseContext,
   id: string,
   enabled: boolean,
-): void => {
-  updateDevice(deps, id, { buzzer: enabled });
+): Promise<void> => {
+  return updateDevice(deps, id, { buzzer: enabled });
 };
 
 /** Configures user mode (child lock with temperature limits). */
@@ -589,8 +598,8 @@ const setDeviceUserMode = (
   umMinTemp: number,
   umMaxTemp: number,
   umPassword: string,
-): void => {
-  updateDevice(deps, id, {
+): Promise<void> => {
+  return updateDevice(deps, id, {
     user_mode: userMode,
     um_min_temp: umMinTemp,
     um_max_temp: umMaxTemp,
@@ -603,8 +612,8 @@ const setDevicePilotMode = (
   deps: FirebaseContext,
   id: string,
   enabled: boolean,
-): void => {
-  updateDevice(deps, id, { pilot_mode: enabled });
+): Promise<void> => {
+  return updateDevice(deps, id, { pilot_mode: enabled });
 };
 
 /** Sets the device mode (manual or auto). */
@@ -612,8 +621,8 @@ const setDeviceMode = (
   deps: FirebaseContext,
   id: string,
   mode: DeviceMode,
-): void => {
-  updateDevice(deps, id, { mode });
+): Promise<void> => {
+  return updateDevice(deps, id, { mode });
 };
 
 /** Sets mode on all devices in zone and updates zone. */
@@ -625,10 +634,10 @@ const setZoneMode = async (
 ): Promise<void> => {
   const zone = await getZone(deps, installationId, id);
   const devices = zone.devices || {};
-  Object.keys(devices).forEach((deviceId) =>
-    setDeviceMode(deps, deviceId, mode),
+  await Promise.all(
+    Object.keys(devices).map((deviceId) => setDeviceMode(deps, deviceId, mode)),
   );
-  updateZone(deps, installationId, id, { mode });
+  return updateZone(deps, installationId, id, { mode });
 };
 
 /** Sets ice mode on all devices in zone and updates zone. */
@@ -640,10 +649,12 @@ const setZoneIceMode = async (
 ): Promise<void> => {
   const zone = await getZone(deps, installationId, id);
   const devices = zone.devices || {};
-  Object.keys(devices).forEach((deviceId) =>
-    setDeviceIceMode(deps, deviceId, enabled),
+  await Promise.all(
+    Object.keys(devices).map((deviceId) =>
+      setDeviceIceMode(deps, deviceId, enabled),
+    ),
   );
-  updateZone(deps, installationId, id, { ice_mode: enabled });
+  return updateZone(deps, installationId, id, { ice_mode: enabled });
 };
 
 /** Sets block_local on all devices in zone and updates zone. */
@@ -655,10 +666,12 @@ const setZoneBlockLocal = async (
 ): Promise<void> => {
   const zone = await getZone(deps, installationId, id);
   const devices = zone.devices || {};
-  Object.keys(devices).forEach((deviceId) =>
-    setDeviceBlockLocal(deps, deviceId, blocked),
+  await Promise.all(
+    Object.keys(devices).map((deviceId) =>
+      setDeviceBlockLocal(deps, deviceId, blocked),
+    ),
   );
-  updateZone(deps, installationId, id, { block_local: blocked });
+  return updateZone(deps, installationId, id, { block_local: blocked });
 };
 
 /** Sets block_remote on all devices in zone and updates zone. */
@@ -670,10 +683,12 @@ const setZoneBlockRemote = async (
 ): Promise<void> => {
   const zone = await getZone(deps, installationId, id);
   const devices = zone.devices || {};
-  Object.keys(devices).forEach((deviceId) =>
-    setDeviceBlockRemote(deps, deviceId, blocked),
+  await Promise.all(
+    Object.keys(devices).map((deviceId) =>
+      setDeviceBlockRemote(deps, deviceId, blocked),
+    ),
   );
-  updateZone(deps, installationId, id, { block_remote: blocked });
+  return updateZone(deps, installationId, id, { block_remote: blocked });
 };
 
 /** Sets buzzer on all devices in zone and updates zone. */
@@ -685,10 +700,12 @@ const setZoneBuzzer = async (
 ): Promise<void> => {
   const zone = await getZone(deps, installationId, id);
   const devices = zone.devices || {};
-  Object.keys(devices).forEach((deviceId) =>
-    setDeviceBuzzer(deps, deviceId, enabled),
+  await Promise.all(
+    Object.keys(devices).map((deviceId) =>
+      setDeviceBuzzer(deps, deviceId, enabled),
+    ),
   );
-  updateZone(deps, installationId, id, { buzzer: enabled });
+  return updateZone(deps, installationId, id, { buzzer: enabled });
 };
 
 /**
@@ -709,11 +726,18 @@ const setInstallationPower = async (
   );
   const path = installationByIdPath(installationId);
   const reference = child(ref(deps.database), path);
-  update(reference, { power });
+  return update(reference, { power });
 };
 
 // Client factory
 
+/**
+ * Creates a Firebase client. Control writes return promises that resolve after
+ * Firebase confirms persistence, rather than physical radiator application.
+ * Compound controls await child writes before updating parent metadata. They
+ * reject on the first failure; already-started siblings can continue and no
+ * cross-write rollback is performed. Offline writes can remain pending.
+ */
 const createClient = (
   config: FirebaseConfig = FirebaseConfig.EquationConnect,
 ) => {
