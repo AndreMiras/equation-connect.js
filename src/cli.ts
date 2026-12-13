@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { Command, InvalidArgumentError } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
 
 import { createClient } from "./library";
 import type { DailyEnergyHistoryType } from "./types";
@@ -13,10 +13,10 @@ const addAuthOptions = (command: Command): Command =>
     .requiredOption("-p, --password <password>", "Account password");
 
 const addConfigOption = (command: Command): Command =>
-  command.option(
-    "-c, --config <config>",
-    "Firebase config (equation or rointe)",
-    "equation",
+  command.addOption(
+    new Option("-c, --config <config>", "Firebase config (equation or rointe)")
+      .choices(["equation", "rointe"])
+      .default("equation"),
   );
 
 const addDeviceIdOption = (command: Command): Command =>
@@ -35,6 +35,20 @@ const parseConfig = (config: string): FirebaseConfig =>
   config === "rointe"
     ? FirebaseConfig.RointeConnect
     : FirebaseConfig.EquationConnect;
+
+const parseTemperature = (value: string): number => {
+  const temperature = Number(value);
+  // Compare the entire match because "$" also matches before a final newline.
+  if (
+    /^[+-]?\d+(?:\.\d+)?$/.exec(value)?.[0] !== value ||
+    !Number.isFinite(temperature)
+  ) {
+    throw new InvalidArgumentError(
+      "Expected a finite temperature in plain decimal format (for example 20 or -21.5)",
+    );
+  }
+  return temperature;
+};
 
 const parseCalendarDate = (value: string): Date => {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -217,7 +231,11 @@ const createProgram = (): Command => {
     addDeviceIdOption(
       addAuthOptions(
         program.command("setDevicePower").description("Turn device on or off"),
-      ).requiredOption("-v, --value <boolean>", "Power state (true or false)"),
+      ).addOption(
+        new Option("-v, --value <boolean>", "Power state (true or false)")
+          .choices(["true", "false"])
+          .makeOptionMandatory(),
+      ),
     ),
   ).action(async (options) => {
     const { client, user } = await initializeCommand(options);
@@ -234,7 +252,11 @@ const createProgram = (): Command => {
         program
           .command("setDevicePreset")
           .description("Set device preset (comfort, eco, ice)"),
-      ).requiredOption("-v, --value <preset>", "Preset (comfort, eco, ice)"),
+      ).addOption(
+        new Option("-v, --value <preset>", "Preset (comfort, eco, ice)")
+          .choices([DeviceStatus.Comfort, DeviceStatus.Eco, DeviceStatus.Ice])
+          .makeOptionMandatory(),
+      ),
     ),
   ).action(async (options) => {
     const { client, user } = await initializeCommand(options);
@@ -253,8 +275,8 @@ const createProgram = (): Command => {
           .description("Set device target temperature"),
       ).requiredOption(
         "-v, --value <number>",
-        "Temperature in degrees",
-        parseFloat,
+        "Temperature in degrees (finite plain decimal, e.g. 20 or -21.5)",
+        parseTemperature,
       ),
     ),
   ).action(async (options) => {
@@ -271,7 +293,11 @@ const createProgram = (): Command => {
         program
           .command("setDeviceMode")
           .description("Set device mode (manual or auto)"),
-      ).requiredOption("-v, --value <mode>", "Mode (manual or auto)"),
+      ).addOption(
+        new Option("-v, --value <mode>", "Mode (manual or auto)")
+          .choices([DeviceMode.Manual, DeviceMode.Auto])
+          .makeOptionMandatory(),
+      ),
     ),
   ).action(async (options) => {
     const { client, user } = await initializeCommand(options);

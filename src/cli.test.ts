@@ -115,7 +115,10 @@ describe("CLI actions", () => {
     expect(client.logout).toHaveBeenCalledWith("uid-123");
   });
 
-  it("gets a device using the explicit Rointe config", async () => {
+  it.each([
+    ["equation", FirebaseConfig.EquationConnect],
+    ["rointe", FirebaseConfig.RointeConnect],
+  ])("gets a device using the explicit %s config", async (config, expected) => {
     const device = { serialnumber: "serial-1" };
     client.getDevice.mockResolvedValue(device);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -127,12 +130,12 @@ describe("CLI actions", () => {
       "--password",
       "secret",
       "--config",
-      "rointe",
+      config,
       "--device-id",
       "device-1",
     );
 
-    expect(createClient).toHaveBeenCalledWith(FirebaseConfig.RointeConnect);
+    expect(createClient).toHaveBeenCalledWith(expected);
     expect(client.login).toHaveBeenCalledWith("user@example.com", "secret");
     expect(client.getDevice).toHaveBeenCalledWith("device-1");
     expect(log).toHaveBeenCalledWith(JSON.stringify(device, null, 2));
@@ -232,6 +235,274 @@ describe("CLI actions", () => {
     );
     expect(log).toHaveBeenCalledWith(JSON.stringify({ mode: "auto" }, null, 2));
     expect(client.logout).toHaveBeenCalledWith("uid-123");
+  });
+});
+
+describe("CLI option validation", () => {
+  const auth = ["--email", "user@example.com", "--password", "secret"];
+  const device = ["--device-id", "device-1"];
+
+  const expectRejectedBeforeInitialization = async (
+    commandName: string,
+    args: string[],
+    option = "--value",
+    code = "commander.invalidArgument",
+  ) => {
+    const program = createProgram();
+    const command = program.commands.find(
+      (command) => command.name() === commandName,
+    )!;
+    const writeErr = vi.fn();
+    const writeOut = vi.fn();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    command.exitOverride();
+    command.configureOutput({ writeErr, writeOut });
+
+    await expect(
+      program.parseAsync([
+        "node",
+        "equation-connect",
+        commandName,
+        ...auth,
+        ...args,
+      ]),
+    ).rejects.toMatchObject({
+      code,
+      exitCode: 1,
+      message: expect.stringContaining(option),
+    });
+    expect(writeErr).toHaveBeenCalled();
+    expect(writeOut).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
+    expect(createClient).not.toHaveBeenCalled();
+    for (const method of Object.values(client)) {
+      expect(method).not.toHaveBeenCalled();
+    }
+  };
+
+  describe.each([
+    {
+      command: "setDevicePower",
+      method: "setDevicePower",
+      field: "power",
+      accepted: [
+        ["true", true],
+        ["false", false],
+      ],
+      rejected: [
+        "TRUE",
+        "True",
+        "FALSE",
+        "1",
+        "0",
+        "yes",
+        "off",
+        "",
+        " true ",
+        "true\n",
+        "--unrecognised",
+      ],
+    },
+    {
+      command: "setDeviceMode",
+      method: "setDeviceMode",
+      field: "mode",
+      accepted: [
+        ["manual", DeviceMode.Manual],
+        ["auto", DeviceMode.Auto],
+      ],
+      rejected: [
+        "AUTO",
+        "Manual",
+        "invalid-mode",
+        "",
+        " auto ",
+        "auto\n",
+        "off",
+      ],
+    },
+    {
+      command: "setDevicePreset",
+      method: "setDevicePreset",
+      field: "status",
+      accepted: [
+        ["comfort", DeviceStatus.Comfort],
+        ["eco", DeviceStatus.Eco],
+        ["ice", DeviceStatus.Ice],
+      ],
+      rejected: [
+        "off",
+        "none",
+        "comfort_minus",
+        "power",
+        "invalid-preset",
+        "Comfort",
+        "",
+        " eco ",
+        "eco\n",
+      ],
+    },
+    {
+      command: "setDeviceTemperature",
+      method: "updateDeviceTemperature",
+      field: "temp",
+      accepted: [
+        ["20", 20],
+        ["21.5", 21.5],
+        ["-21.5", -21.5],
+        ["+20", 20],
+        ["+21.5", 21.5],
+        ["0", 0],
+        ["-0", -0],
+        ["020.50", 20.5],
+      ],
+      rejected: [
+        "",
+        " ",
+        " 20 ",
+        "20\n",
+        "20\r",
+        "20\r\n",
+        "20\u2028",
+        "20\u2029",
+        ".5",
+        "21.",
+        "1e2",
+        "1e",
+        "21.5C",
+        "21,5",
+        "0x10",
+        "0b10",
+        "0o10",
+        "NaN",
+        "Infinity",
+        "-Infinity",
+        "+Infinity",
+        "-",
+        "++20",
+        "20.5.0",
+        "9".repeat(400),
+        "not-a-number",
+      ],
+    },
+  ] as const)("$command", ({ command, method, field, accepted, rejected }) => {
+    it.each(accepted)(
+      "accepts %j and forwards the typed value",
+      async (input, value) => {
+        const log = vi
+          .spyOn(console, "log")
+          .mockImplementation(() => undefined);
+
+        await run(command, ...auth, ...device, "--value", input);
+
+        expect(createClient).toHaveBeenCalledExactlyOnceWith(
+          FirebaseConfig.EquationConnect,
+        );
+        expect(client.login).toHaveBeenCalledExactlyOnceWith(
+          "user@example.com",
+          "secret",
+        );
+        expect(client[method]).toHaveBeenCalledExactlyOnceWith(
+          "device-1",
+          value,
+        );
+        expect(log).toHaveBeenCalledExactlyOnceWith(
+          JSON.stringify({ [field]: value }, null, 2),
+        );
+        expect(client.logout).toHaveBeenCalledExactlyOnceWith("uid-123");
+      },
+    );
+
+    it.each(rejected)("rejects %j before initialization", async (input) => {
+      await expectRejectedBeforeInitialization(command, [
+        ...device,
+        `--value=${input}`,
+      ]);
+    });
+
+    it("rejects an invalid occurrence even when followed by a valid value", async () => {
+      await expectRejectedBeforeInitialization(command, [
+        ...device,
+        "--value",
+        rejected[0],
+        "--value",
+        accepted[0][0],
+      ]);
+    });
+
+    it.each([
+      [[], "commander.missingMandatoryOptionValue"],
+      [["--value"], "commander.optionMissingArgument"],
+    ])("preserves missing-value errors for %j", async (args, code) => {
+      await expectRejectedBeforeInitialization(
+        command,
+        [...device, ...args],
+        "--value",
+        code,
+      );
+    });
+  });
+
+  it.each([
+    ["login", []],
+    ["getInstallations", []],
+    ["getDevice", device],
+    [
+      "getDeviceEnergy",
+      [...device, "--from", "2026-12-10", "--to", "2026-12-10"],
+    ],
+    ["getZone", ["--installation-id", "installation-1", "--zone-id", "zone-1"]],
+    [
+      "getZonePreset",
+      ["--installation-id", "installation-1", "--zone-id", "zone-1"],
+    ],
+    ["setDevicePower", [...device, "--value", "true"]],
+    ["setDevicePreset", [...device, "--value", "eco"]],
+    ["setDeviceTemperature", [...device, "--value", "21.5"]],
+    ["setDeviceMode", [...device, "--value", "auto"]],
+  ])(
+    "rejects a config typo on %s before initialization",
+    async (command, args) => {
+      await expectRejectedBeforeInitialization(
+        command,
+        [...args, "--config", "roint"],
+        "--config",
+      );
+    },
+  );
+
+  it.each([
+    "Equation",
+    "Rointe",
+    " equation",
+    "rointe ",
+    "",
+    "0",
+    "1",
+    "rointe\n",
+  ])("rejects config %j before initialization", async (config) => {
+    await expectRejectedBeforeInitialization(
+      "getDevice",
+      [...device, `--config=${config}`],
+      "--config",
+    );
+  });
+
+  it("rejects an invalid config even when followed by a valid config", async () => {
+    await expectRejectedBeforeInitialization(
+      "getDevice",
+      [...device, "--config", "roint", "--config", "rointe"],
+      "--config",
+    );
+  });
+
+  it("preserves the error for a config option without an argument", async () => {
+    await expectRejectedBeforeInitialization(
+      "getDevice",
+      [...device, "--config"],
+      "--config",
+      "commander.optionMissingArgument",
+    );
   });
 });
 
