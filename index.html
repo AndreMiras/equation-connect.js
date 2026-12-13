@@ -31,6 +31,7 @@ to the proprietary mobile app</li>
 <li>improving the interoperability (Nest, HomeAssistant...)</li>
 </ul>
 <h2 id="install" class="tsd-anchor-link">Install<a href="#install" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
+<p>Requires Node.js 22.12.0 or later, including for the bundled CLI.</p>
 <pre><code class="sh"><span class="hl-0">yarn</span><span class="hl-1"> </span><span class="hl-2">add</span><span class="hl-1"> </span><span class="hl-2">equation-connect</span>
 </code><button type="button">Copy</button></pre>
 
@@ -39,6 +40,12 @@ to the proprietary mobile app</li>
 <pre><code class="js"><span class="hl-3">import</span><span class="hl-1"> { </span><span class="hl-4">createClient</span><span class="hl-1"> } </span><span class="hl-3">from</span><span class="hl-1"> </span><span class="hl-2">&quot;equation-connect&quot;</span><span class="hl-1">;</span><br/><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-0">showInstallations</span><span class="hl-1"> = </span><span class="hl-5">async</span><span class="hl-1"> (</span><span class="hl-4">email</span><span class="hl-1">, </span><span class="hl-4">password</span><span class="hl-1">) </span><span class="hl-5">=&gt;</span><span class="hl-1"> {</span><br/><span class="hl-1">  </span><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">client</span><span class="hl-1"> = </span><span class="hl-0">createClient</span><span class="hl-1">();</span><br/><span class="hl-1">  </span><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">user</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">client</span><span class="hl-1">.</span><span class="hl-0">login</span><span class="hl-1">(</span><span class="hl-4">email</span><span class="hl-1">, </span><span class="hl-4">password</span><span class="hl-1">);</span><br/><span class="hl-1">  </span><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">installations</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">client</span><span class="hl-1">.</span><span class="hl-0">getInstallations</span><span class="hl-1">(</span><span class="hl-4">user</span><span class="hl-1">.</span><span class="hl-4">uid</span><span class="hl-1">);</span><br/><span class="hl-1">  </span><span class="hl-4">console</span><span class="hl-1">.</span><span class="hl-0">log</span><span class="hl-1">(</span><span class="hl-4">installations</span><span class="hl-1">);</span><br/><span class="hl-1">};</span><br/><span class="hl-0">showInstallations</span><span class="hl-1">(</span><span class="hl-4">process</span><span class="hl-1">.</span><span class="hl-4">env</span><span class="hl-1">.</span><span class="hl-6">EMAIL</span><span class="hl-1">, </span><span class="hl-4">process</span><span class="hl-1">.</span><span class="hl-4">env</span><span class="hl-1">.</span><span class="hl-6">PASSWORD</span><span class="hl-1">);</span>
 </code><button type="button">Copy</button></pre>
 
+<p>Read historical energy consumption after logging in:</p>
+<pre><code class="js"><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">history</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">client</span><span class="hl-1">.</span><span class="hl-0">getDeviceMonthlyEnergy</span><span class="hl-1">(</span><span class="hl-4">deviceId</span><span class="hl-1">, </span><span class="hl-7">2026</span><span class="hl-1">, </span><span class="hl-7">12</span><span class="hl-1">);</span><br/><span class="hl-4">console</span><span class="hl-1">.</span><span class="hl-0">log</span><span class="hl-1">(</span><span class="hl-4">history</span><span class="hl-1">?.[</span><span class="hl-2">&quot;10&quot;</span><span class="hl-1">]?.</span><span class="hl-4">kw_h</span><span class="hl-1">); </span><span class="hl-8">// kWh consumed on December 10</span>
+</code><button type="button">Copy</button></pre>
+
+<p>Daily reads return hourly/interval records, monthly reads return daily records,
+and yearly reads return daily records grouped by month.</p>
 <p>Explore the documentation for more:
 <a href="https://andremiras.github.io/equation-connect.js">https://andremiras.github.io/equation-connect.js</a></p>
 <h2 id="cli" class="tsd-anchor-link">CLI<a href="#cli" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
@@ -54,6 +61,23 @@ to the proprietary mobile app</li>
 <pre><code class="sh"><span class="hl-0">yarn</span><span class="hl-1"> </span><span class="hl-2">cli</span><span class="hl-1"> </span><span class="hl-2">login</span><span class="hl-1"> </span><span class="hl-5">--email</span><span class="hl-1"> </span><span class="hl-4">$EMAIL</span><span class="hl-1"> </span><span class="hl-5">--password</span><span class="hl-1"> </span><span class="hl-4">$PASSWORD</span><span class="hl-1"> </span><span class="hl-5">--config</span><span class="hl-1"> </span><span class="hl-2">rointe</span>
 </code><button type="button">Copy</button></pre>
 
+<h3 id="detailed-energy-history" class="tsd-anchor-link">Detailed energy history<a href="#detailed-energy-history" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<p>Retrieve a device's detailed consumption over an inclusive calendar date range:</p>
+<pre><code class="sh"><span class="hl-0">yarn</span><span class="hl-1"> </span><span class="hl-2">cli</span><span class="hl-1"> </span><span class="hl-2">getDeviceEnergy</span><span class="hl-1"> </span><span class="hl-5">--email</span><span class="hl-1"> </span><span class="hl-2">&quot;</span><span class="hl-4">$EMAIL</span><span class="hl-2">&quot;</span><span class="hl-1"> </span><span class="hl-5">--password</span><span class="hl-1"> </span><span class="hl-2">&quot;</span><span class="hl-4">$PASSWORD</span><span class="hl-2">&quot;</span><span class="hl-1"> </span><span class="hl-9">\</span><br/><span class="hl-1">  </span><span class="hl-5">--device-id</span><span class="hl-1"> </span><span class="hl-2">&quot;</span><span class="hl-4">$DEVICE_ID</span><span class="hl-2">&quot;</span><span class="hl-1"> </span><span class="hl-5">--from</span><span class="hl-1"> </span><span class="hl-2">2026-12-10</span><span class="hl-1"> </span><span class="hl-5">--to</span><span class="hl-1"> </span><span class="hl-2">2026-12-11</span>
+</code><button type="button">Copy</button></pre>
+
+<p>Both dates are required in <code>YYYY-MM-DD</code> format (years <code>0001</code>–<code>9999</code>). Use the same
+date for <code>--from</code> and <code>--to</code> to retrieve a single day. Dates select the backend's
+calendar labels without local-timezone conversion.</p>
+<p>The command reads each day's hourly/interval history and prints JSON grouped by
+date. For example:</p>
+<pre><code class="json"><span class="hl-1">{</span><br/><span class="hl-1">  </span><span class="hl-10">&quot;2026-12-10&quot;</span><span class="hl-1">: {</span><br/><span class="hl-1">    </span><span class="hl-10">&quot;00:00&quot;</span><span class="hl-1">: { </span><span class="hl-10">&quot;kw_h&quot;</span><span class="hl-1">: </span><span class="hl-7">0.25</span><span class="hl-1">, </span><span class="hl-10">&quot;total_working_time&quot;</span><span class="hl-1">: </span><span class="hl-7">900</span><span class="hl-1"> },</span><br/><span class="hl-1">    </span><span class="hl-10">&quot;03:00&quot;</span><span class="hl-1">: { </span><span class="hl-10">&quot;kw_h&quot;</span><span class="hl-1">: </span><span class="hl-7">0</span><span class="hl-1"> }</span><br/><span class="hl-1">  },</span><br/><span class="hl-1">  </span><span class="hl-10">&quot;2026-12-11&quot;</span><span class="hl-1">: </span><span class="hl-5">null</span><br/><span class="hl-1">}</span>
+</code><button type="button">Copy</button></pre>
+
+<p><code>kw_h</code> is energy in kWh. Raw interval keys and other stored fields are preserved;
+missing intervals are not filled with zero, and days without history are <code>null</code>.
+The command fetches one day at a time and preserves interval detail throughout the
+range rather than using the coarser monthly or yearly records.</p>
 </div></div>
 <div class="col-sidebar">
 <div class="page-menu">
@@ -74,7 +98,10 @@ to the proprietary mobile app</li>
 <li><a href="#motivations"><span>Motivations</span></a></li>
 <li><a href="#install"><span>Install</span></a></li>
 <li><a href="#usage"><span>Usage</span></a></li>
-<li><a href="#cli"><span>CLI</span></a></li></ul></div></details></div>
+<li><a href="#cli"><span>CLI</span></a></li>
+<li>
+<ul>
+<li><a href="#detailed-energy-history"><span>Detailed energy history</span></a></li></ul></li></ul></div></details></div>
 <div class="site-menu">
 <nav class="tsd-navigation"><a href="modules.html">equation-connect</a>
 <ul class="tsd-small-nested-navigation" id="tsd-nav-container">
