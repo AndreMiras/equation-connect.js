@@ -121,6 +121,20 @@ const deviceYearlyEnergyPath = (id: string, year: number) => {
 
 // Firebase-dependent functions
 
+const refAtPath = (deps: FirebaseContext, path: string) =>
+  child(ref(deps.database), path);
+
+const readSnapshot = (deps: FirebaseContext, path: string) =>
+  get(refAtPath(deps, path));
+
+const readValue = async (deps: FirebaseContext, path: string) => {
+  const snapshot = await readSnapshot(deps, path);
+  return snapshot.val();
+};
+
+const updateAtPath = (deps: FirebaseContext, path: string, data: object) =>
+  update(refAtPath(deps, path), { ...data });
+
 const login = async (
   deps: FirebaseContext,
   email: string,
@@ -150,22 +164,17 @@ const logout = async (deps: FirebaseContext, uid?: string) => {
   if (failed) throw firstError;
 };
 
-const getUser = async (deps: FirebaseContext, uid: string) => {
-  const path = userByUidPath(uid);
-  const snapshot = await get(child(ref(deps.database), path));
-  const user = snapshot.val();
-  return user;
-};
+const getUser = (deps: FirebaseContext, uid: string) =>
+  readValue(deps, userByUidPath(uid));
 
 /** Deduplicates the user's push notification tokens in Firebase. */
 const cleanUserTokens = async (deps: FirebaseContext, uid: string) => {
   const path = userTokensPath(uid);
-  const snapshot = await get(child(ref(deps.database), path));
-  const tokens: string[] | null = snapshot.val();
+  const tokens: string[] | null = await readValue(deps, path);
   if (!tokens) return;
   const unique = [...new Set(tokens)];
   if (unique.length === tokens.length) return;
-  await set(child(ref(deps.database), path), unique);
+  await set(refAtPath(deps, path), unique);
 };
 
 const getInstallations = async (
@@ -180,15 +189,8 @@ const getInstallations = async (
   return installations;
 };
 
-const getDevice = async (
-  deps: FirebaseContext,
-  id: string,
-): Promise<DeviceType> => {
-  const path = deviceByIdPath(id);
-  const snapshot = await get(child(ref(deps.database), path));
-  const device = snapshot.val();
-  return device;
-};
+const getDevice = (deps: FirebaseContext, id: string): Promise<DeviceType> =>
+  readValue(deps, deviceByIdPath(id));
 
 const energyHistoryFromSnapshot = (
   snapshot: DataSnapshot,
@@ -215,7 +217,7 @@ const getDeviceDailyEnergy = async (
   day: number,
 ): Promise<DailyEnergyHistoryType | null> => {
   const path = deviceDailyEnergyPath(id, year, month, day);
-  const snapshot = await get(child(ref(deps.database), path));
+  const snapshot = await readSnapshot(deps, path);
   return snapshot.exists() ? energyHistoryFromSnapshot(snapshot) : null;
 };
 
@@ -231,7 +233,7 @@ const getDeviceMonthlyEnergy = async (
   month: number,
 ): Promise<MonthlyEnergyHistoryType | null> => {
   const path = deviceMonthlyEnergyPath(id, year, month);
-  const snapshot = await get(child(ref(deps.database), path));
+  const snapshot = await readSnapshot(deps, path);
   return snapshot.exists() ? energyHistoryFromSnapshot(snapshot) : null;
 };
 
@@ -246,7 +248,7 @@ const getDeviceYearlyEnergy = async (
   year: number,
 ): Promise<YearlyEnergyHistoryType | null> => {
   const path = deviceYearlyEnergyPath(id, year);
-  const snapshot = await get(child(ref(deps.database), path));
+  const snapshot = await readSnapshot(deps, path);
   if (!snapshot.exists()) return null;
 
   const history: YearlyEnergyHistoryType = {};
@@ -256,25 +258,17 @@ const getDeviceYearlyEnergy = async (
   return history;
 };
 
-const getZone = async (
+const getZone = (
   deps: FirebaseContext,
   installationId: string,
   id: string,
-): Promise<ZoneOverviewType> => {
-  const path = zoneByIdPath(installationId, id);
-  const snapshot = await get(child(ref(deps.database), path));
-  const zone = snapshot.val();
-  return zone;
-};
+): Promise<ZoneOverviewType> =>
+  readValue(deps, zoneByIdPath(installationId, id));
 
-const getInstallation = async (
+const getInstallation = (
   deps: FirebaseContext,
   id: string,
-): Promise<InstallationType> => {
-  const path = installationByIdPath(id);
-  const snapshot = await get(child(ref(deps.database), path));
-  return snapshot.val();
-};
+): Promise<InstallationType> => readValue(deps, installationByIdPath(id));
 
 /**
  * Updates device raw `data` property.
@@ -291,22 +285,14 @@ const updateDevice = (
   deps: FirebaseContext,
   id: string,
   data: any,
-): Promise<void> => {
-  const path = deviceDataByIdPath(id);
-  const reference = child(ref(deps.database), path);
-  return update(reference, { ...data });
-};
+): Promise<void> => updateAtPath(deps, deviceDataByIdPath(id), data);
 
 const updateZone = (
   deps: FirebaseContext,
   installationId: string,
   id: string,
   data: any,
-): Promise<void> => {
-  const path = zoneByIdPath(installationId, id);
-  const reference = child(ref(deps.database), path);
-  return update(reference, { ...data });
-};
+): Promise<void> => updateAtPath(deps, zoneByIdPath(installationId, id), data);
 
 const updateDeviceTemperature = (
   deps: FirebaseContext,
@@ -661,9 +647,7 @@ const setInstallationPower = async (
       setZonePower(deps, installationId, zoneId, power),
     ),
   );
-  const path = installationByIdPath(installationId);
-  const reference = child(ref(deps.database), path);
-  return update(reference, { power });
+  return updateAtPath(deps, installationByIdPath(installationId), { power });
 };
 
 // Client factory
