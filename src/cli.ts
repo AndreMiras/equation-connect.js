@@ -9,30 +9,6 @@ import { DeviceMode, DeviceStatus, FirebaseConfig } from "./types";
 
 const { version } = require("../package.json") as { version: string };
 
-const addAuthOptions = (command: Command): Command =>
-  command
-    .requiredOption("-e, --email <email>", "Account email")
-    .requiredOption("-p, --password <password>", "Account password");
-
-const addConfigOption = (command: Command): Command =>
-  command.addOption(
-    new Option("-c, --config <config>", "Firebase config (equation or rointe)")
-      .choices(["equation", "rointe"])
-      .default("equation"),
-  );
-
-const addDeviceIdOption = (command: Command): Command =>
-  command.requiredOption("-d, --device-id <deviceId>", "Device ID");
-
-const addInstallationIdOption = (command: Command): Command =>
-  command.requiredOption(
-    "-i, --installation-id <installationId>",
-    "Installation ID",
-  );
-
-const addZoneIdOption = (command: Command): Command =>
-  command.requiredOption("-z, --zone-id <zoneId>", "Zone ID");
-
 const parseConfig = (config: string): FirebaseConfig =>
   config === "rointe"
     ? FirebaseConfig.RointeConnect
@@ -118,81 +94,88 @@ const createProgram = (): Command => {
     .description("CLI tool for controlling Equation/Rointe WiFi radiators")
     .version(version);
 
-  // Command: login
-  addConfigOption(
-    addAuthOptions(
-      program.command("login").description("Sign in and retrieve user info"),
-    ),
-  ).action(async (options) => {
-    await runCommand(options, async (client, user) => {
+  const addCommand = (
+    name: string,
+    description: string,
+    ...requiredOptions: Option[]
+  ): Command => {
+    const command = program
+      .command(name)
+      .description(description)
+      .requiredOption("-e, --email <email>", "Account email")
+      .requiredOption("-p, --password <password>", "Account password");
+
+    // Commander uses registration order for help and missing-option errors.
+    for (const option of requiredOptions) {
+      command.addOption(option.makeOptionMandatory());
+    }
+
+    return command.addOption(
+      new Option(
+        "-c, --config <config>",
+        "Firebase config (equation or rointe)",
+      )
+        .choices(["equation", "rointe"])
+        .default("equation"),
+    );
+  };
+
+  const addDeviceCommand = (
+    name: string,
+    description: string,
+    ...requiredOptions: Option[]
+  ): Command =>
+    addCommand(
+      name,
+      description,
+      ...requiredOptions,
+      new Option("-d, --device-id <deviceId>", "Device ID"),
+    );
+
+  const addZoneCommand = (name: string, description: string): Command =>
+    addCommand(
+      name,
+      description,
+      new Option("-i, --installation-id <installationId>", "Installation ID"),
+      new Option("-z, --zone-id <zoneId>", "Zone ID"),
+    );
+
+  addCommand("login", "Sign in and retrieve user info").action((options) =>
+    runCommand(options, async (client, user) => {
       const userInfo = await client.getUser(user.uid);
       return { uid: user.uid, ...userInfo };
-    });
-  });
+    }),
+  );
 
-  // Getter commands that only need auth
-  [
-    {
-      commandName: "getInstallations",
-      description: "List all installations for the authenticated user",
-      getter: async (client: ReturnType<typeof createClient>, uid: string) =>
-        client.getInstallations(uid),
-    },
-  ].forEach(({ commandName, description, getter }) => {
-    addConfigOption(
-      addAuthOptions(program.command(commandName).description(description)),
-    ).action(async (options) => {
-      await runCommand(options, (client, user) => getter(client, user.uid));
-    });
-  });
+  addCommand(
+    "getInstallations",
+    "List all installations for the authenticated user",
+  ).action((options) =>
+    runCommand(options, (client, user) => client.getInstallations(user.uid)),
+  );
 
-  // Getter commands that need a device ID
-  [
-    {
-      commandName: "getDevice",
-      description: "Retrieve device information",
-      getter: (client: ReturnType<typeof createClient>, deviceId: string) =>
-        client.getDevice(deviceId),
-    },
-  ].forEach(({ commandName, description, getter }) => {
-    addConfigOption(
-      addDeviceIdOption(
-        addAuthOptions(program.command(commandName).description(description)),
-      ),
-    ).action(async (options) => {
-      await runCommand(options, (client) => getter(client, options.deviceId));
-    });
-  });
+  addDeviceCommand("getDevice", "Retrieve device information").action(
+    (options) =>
+      runCommand(options, (client) => client.getDevice(options.deviceId)),
+  );
 
-  // Command: getDeviceEnergy
-  addConfigOption(
-    addDeviceIdOption(
-      addAuthOptions(
-        program
-          .command("getDeviceEnergy")
-          .description(
-            "Retrieve detailed energy history for an inclusive calendar date range",
-          ),
-      )
-        .requiredOption(
-          "--from <date>",
-          "First date, inclusive (YYYY-MM-DD)",
-          parseCalendarDate,
-        )
-        .requiredOption(
-          "--to <date>",
-          "Last date, inclusive (YYYY-MM-DD)",
-          parseCalendarDate,
-        ),
+  addDeviceCommand(
+    "getDeviceEnergy",
+    "Retrieve detailed energy history for an inclusive calendar date range",
+    new Option("--from <date>", "First date, inclusive (YYYY-MM-DD)").argParser(
+      parseCalendarDate,
     ),
-  ).action(async (options, command: Command) => {
+    new Option("--to <date>", "Last date, inclusive (YYYY-MM-DD)").argParser(
+      parseCalendarDate,
+    ),
+  ).action((options, command: Command) => {
     if (options.from > options.to) {
       command.error("--from must be on or before --to", {
         code: "commander.invalidArgument",
       });
     }
 
-    await runCommand(options, async (client) => {
+    return runCommand(options, async (client) => {
       const history: Record<string, DailyEnergyHistoryType | null> = {};
       for (
         const date = new Date(options.from.getTime());
@@ -211,120 +194,78 @@ const createProgram = (): Command => {
     });
   });
 
-  // Getter commands that need installation + zone IDs
-  [
-    {
-      commandName: "getZone",
-      description: "Retrieve zone information",
-      getter: (
-        client: ReturnType<typeof createClient>,
-        installationId: string,
-        zoneId: string,
-      ) => client.getZone(installationId, zoneId),
-    },
-    {
-      commandName: "getZonePreset",
-      description: "Retrieve the current zone preset",
-      getter: (
-        client: ReturnType<typeof createClient>,
-        installationId: string,
-        zoneId: string,
-      ) => client.getZonePreset(installationId, zoneId),
-    },
-  ].forEach(({ commandName, description, getter }) => {
-    addConfigOption(
-      addZoneIdOption(
-        addInstallationIdOption(
-          addAuthOptions(program.command(commandName).description(description)),
-        ),
-      ),
-    ).action(async (options) => {
-      await runCommand(options, (client) =>
-        getter(client, options.installationId, options.zoneId),
-      );
-    });
-  });
-
-  // Command: setDevicePower
-  addConfigOption(
-    addDeviceIdOption(
-      addAuthOptions(
-        program.command("setDevicePower").description("Turn device on or off"),
-      ).addOption(
-        new Option("-v, --value <boolean>", "Power state (true or false)")
-          .choices(["true", "false"])
-          .makeOptionMandatory(),
-      ),
+  addZoneCommand("getZone", "Retrieve zone information").action((options) =>
+    runCommand(options, (client) =>
+      client.getZone(options.installationId, options.zoneId),
     ),
-  ).action(async (options) => {
-    await runCommand(options, async (client) => {
+  );
+
+  addZoneCommand("getZonePreset", "Retrieve the current zone preset").action(
+    (options) =>
+      runCommand(options, (client) =>
+        client.getZonePreset(options.installationId, options.zoneId),
+      ),
+  );
+
+  addDeviceCommand(
+    "setDevicePower",
+    "Turn device on or off",
+    new Option("-v, --value <boolean>", "Power state (true or false)").choices([
+      "true",
+      "false",
+    ]),
+  ).action((options) =>
+    runCommand(options, async (client) => {
       const power = options.value === "true";
       await client.setDevicePower(options.deviceId, power);
       return { power };
-    });
-  });
+    }),
+  );
 
-  // Command: setDevicePreset
-  addConfigOption(
-    addDeviceIdOption(
-      addAuthOptions(
-        program
-          .command("setDevicePreset")
-          .description("Set device preset (comfort, eco, ice)"),
-      ).addOption(
-        new Option("-v, --value <preset>", "Preset (comfort, eco, ice)")
-          .choices([DeviceStatus.Comfort, DeviceStatus.Eco, DeviceStatus.Ice])
-          .makeOptionMandatory(),
-      ),
-    ),
-  ).action(async (options) => {
-    await runCommand(options, async (client) => {
+  addDeviceCommand(
+    "setDevicePreset",
+    "Set device preset (comfort, eco, ice)",
+    new Option("-v, --value <preset>", "Preset (comfort, eco, ice)").choices([
+      DeviceStatus.Comfort,
+      DeviceStatus.Eco,
+      DeviceStatus.Ice,
+    ]),
+  ).action((options) =>
+    runCommand(options, async (client) => {
       const status = options.value as DeviceStatus;
       await client.setDevicePreset(options.deviceId, status);
       return { status };
-    });
-  });
+    }),
+  );
 
-  // Command: setDeviceTemperature
-  addConfigOption(
-    addDeviceIdOption(
-      addAuthOptions(
-        program
-          .command("setDeviceTemperature")
-          .description("Set device target temperature"),
-      ).requiredOption(
-        "-v, --value <number>",
-        "Temperature in degrees (finite plain decimal, e.g. 20 or -21.5)",
-        parseTemperature,
-      ),
-    ),
-  ).action(async (options) => {
-    await runCommand(options, async (client) => {
+  addDeviceCommand(
+    "setDeviceTemperature",
+    "Set device target temperature",
+    new Option(
+      "-v, --value <number>",
+      "Temperature in degrees (finite plain decimal, e.g. 20 or -21.5)",
+    ).argParser(parseTemperature),
+  ).action((options) =>
+    runCommand(options, async (client) => {
       await client.updateDeviceTemperature(options.deviceId, options.value);
       return { temp: options.value };
-    });
-  });
+    }),
+  );
 
-  // Command: setDeviceMode
-  addConfigOption(
-    addDeviceIdOption(
-      addAuthOptions(
-        program
-          .command("setDeviceMode")
-          .description("Set device mode (manual or auto)"),
-      ).addOption(
-        new Option("-v, --value <mode>", "Mode (manual or auto)")
-          .choices([DeviceMode.Manual, DeviceMode.Auto])
-          .makeOptionMandatory(),
-      ),
-    ),
-  ).action(async (options) => {
-    await runCommand(options, async (client) => {
+  addDeviceCommand(
+    "setDeviceMode",
+    "Set device mode (manual or auto)",
+    new Option("-v, --value <mode>", "Mode (manual or auto)").choices([
+      DeviceMode.Manual,
+      DeviceMode.Auto,
+    ]),
+  ).action((options) =>
+    runCommand(options, async (client) => {
       const mode = options.value as DeviceMode;
       await client.setDeviceMode(options.deviceId, mode);
       return { mode };
-    });
-  });
+    }),
+  );
 
   return program;
 };
