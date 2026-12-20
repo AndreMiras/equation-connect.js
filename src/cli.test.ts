@@ -39,6 +39,13 @@ import { version } from "../package.json";
 import { createProgram, main, reportError } from "./cli";
 import { DeviceMode, DeviceStatus, FirebaseConfig } from "./types";
 
+const auth = ["--email", "user@example.com", "--password", "secret"];
+const deviceArgs = ["--device-id", "device-1"];
+const zoneArgs = ["--installation-id", "inst-1", "--zone-id", "zone-1"];
+
+const mockLog = () =>
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+
 const run = (...args: string[]) =>
   createProgram().parseAsync(["node", "equation-connect", ...args]);
 
@@ -115,15 +122,9 @@ describe("CLI actions", () => {
       "installation-1": { name: "Home" },
     };
     client.getInstallations.mockResolvedValue(installations);
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const log = mockLog();
 
-    await run(
-      "getInstallations",
-      "--email",
-      "user@example.com",
-      "--password",
-      "secret",
-    );
+    await run("getInstallations", ...auth);
 
     expect(createClient).toHaveBeenCalledWith(FirebaseConfig.EquationConnect);
     expect(client.login).toHaveBeenCalledWith("user@example.com", "secret");
@@ -138,19 +139,9 @@ describe("CLI actions", () => {
   ])("gets a device using the explicit %s config", async (config, expected) => {
     const device = { serialnumber: "serial-1" };
     client.getDevice.mockResolvedValue(device);
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const log = mockLog();
 
-    await run(
-      "getDevice",
-      "--email",
-      "user@example.com",
-      "--password",
-      "secret",
-      "--config",
-      config,
-      "--device-id",
-      "device-1",
-    );
+    await run("getDevice", ...auth, "--config", config, ...deviceArgs);
 
     expect(createClient).toHaveBeenCalledWith(expected);
     expect(client.login).toHaveBeenCalledWith("user@example.com", "secret");
@@ -158,215 +149,109 @@ describe("CLI actions", () => {
     expect(log).toHaveBeenCalledWith(JSON.stringify(device, null, 2));
     expect(client.logout).toHaveBeenCalledWith("uid-123");
   });
-
-  it("maps a false power value to a boolean", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-
-    await run(
-      "setDevicePower",
-      "--email",
-      "user@example.com",
-      "--password",
-      "secret",
-      "--device-id",
-      "device-1",
-      "--value",
-      "false",
-    );
-
-    expect(client.login).toHaveBeenCalledWith("user@example.com", "secret");
-    expect(client.setDevicePower).toHaveBeenCalledWith("device-1", false);
-    expect(log).toHaveBeenCalledWith(JSON.stringify({ power: false }, null, 2));
-    expect(client.logout).toHaveBeenCalledWith("uid-123");
-  });
-
-  it("parses a temperature value as a number", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-
-    await run(
-      "setDeviceTemperature",
-      "--email",
-      "user@example.com",
-      "--password",
-      "secret",
-      "--device-id",
-      "device-1",
-      "--value",
-      "21.5",
-    );
-
-    expect(client.login).toHaveBeenCalledWith("user@example.com", "secret");
-    expect(client.updateDeviceTemperature).toHaveBeenCalledWith(
-      "device-1",
-      21.5,
-    );
-    expect(log).toHaveBeenCalledWith(JSON.stringify({ temp: 21.5 }, null, 2));
-    expect(client.logout).toHaveBeenCalledWith("uid-123");
-  });
-
-  it("maps an eco preset to DeviceStatus", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-
-    await run(
-      "setDevicePreset",
-      "--email",
-      "user@example.com",
-      "--password",
-      "secret",
-      "--device-id",
-      "device-1",
-      "--value",
-      "eco",
-    );
-
-    expect(client.login).toHaveBeenCalledWith("user@example.com", "secret");
-    expect(client.setDevicePreset).toHaveBeenCalledWith(
-      "device-1",
-      DeviceStatus.Eco,
-    );
-    expect(log).toHaveBeenCalledWith(
-      JSON.stringify({ status: "eco" }, null, 2),
-    );
-    expect(client.logout).toHaveBeenCalledWith("uid-123");
-  });
-
-  it("maps auto mode to DeviceMode", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-
-    await run(
-      "setDeviceMode",
-      "--email",
-      "user@example.com",
-      "--password",
-      "secret",
-      "--device-id",
-      "device-1",
-      "--value",
-      "auto",
-    );
-
-    expect(client.login).toHaveBeenCalledWith("user@example.com", "secret");
-    expect(client.setDeviceMode).toHaveBeenCalledWith(
-      "device-1",
-      DeviceMode.Auto,
-    );
-    expect(log).toHaveBeenCalledWith(JSON.stringify({ mode: "auto" }, null, 2));
-    expect(client.logout).toHaveBeenCalledWith("uid-123");
-  });
 });
 
-describe.each([
-  ["login", [], "getUser"],
-  ["getInstallations", [], "getInstallations"],
-  ["getDevice", ["--device-id", "device-1"], "getDevice"],
-  [
-    "getDeviceEnergy",
-    ["--device-id", "device-1", "--from", "2026-12-10", "--to", "2026-12-10"],
-    "getDeviceDailyEnergy",
-  ],
-  [
-    "getZone",
-    ["--installation-id", "inst-1", "--zone-id", "zone-1"],
-    "getZone",
-  ],
-  [
-    "getZonePreset",
-    ["--installation-id", "inst-1", "--zone-id", "zone-1"],
-    "getZonePreset",
-  ],
-  [
-    "setDevicePower",
-    ["--device-id", "device-1", "--value", "true"],
-    "setDevicePower",
-  ],
-  [
-    "setDevicePreset",
-    ["--device-id", "device-1", "--value", "eco"],
-    "setDevicePreset",
-  ],
-  [
-    "setDeviceTemperature",
-    ["--device-id", "device-1", "--value", "21.5"],
-    "updateDeviceTemperature",
-  ],
-  [
-    "setDeviceMode",
-    ["--device-id", "device-1", "--value", "auto"],
-    "setDeviceMode",
-  ],
-] as const)("%s session lifecycle", (command, args, method) => {
-  const runAction = () =>
-    run(
-      command,
-      "--email",
-      "user@example.com",
-      "--password",
-      "secret",
-      ...args,
-    );
+const setterCases = [
+  {
+    command: "setDevicePower",
+    method: "setDevicePower",
+    args: [...deviceArgs, "--value", "true"],
+    result: { power: true },
+  },
+  {
+    command: "setDevicePreset",
+    method: "setDevicePreset",
+    args: [...deviceArgs, "--value", "eco"],
+    result: { status: "eco" },
+  },
+  {
+    command: "setDeviceTemperature",
+    method: "updateDeviceTemperature",
+    args: [...deviceArgs, "--value", "21.5"],
+    result: { temp: 21.5 },
+  },
+  {
+    command: "setDeviceMode",
+    method: "setDeviceMode",
+    args: [...deviceArgs, "--value", "auto"],
+    result: { mode: "auto" },
+  },
+] as const;
 
-  it("prints the operation result before one UID-aware logout", async () => {
-    client[method].mockResolvedValueOnce({ result: "complete" });
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+const commandCases = [
+  { command: "login", method: "getUser", args: [] },
+  { command: "getInstallations", method: "getInstallations", args: [] },
+  { command: "getDevice", method: "getDevice", args: deviceArgs },
+  {
+    command: "getDeviceEnergy",
+    method: "getDeviceDailyEnergy",
+    args: [...deviceArgs, "--from", "2026-12-10", "--to", "2026-12-10"],
+  },
+  { command: "getZone", method: "getZone", args: zoneArgs },
+  { command: "getZonePreset", method: "getZonePreset", args: zoneArgs },
+  ...setterCases,
+] as const;
 
-    await runAction();
+describe.each(commandCases)(
+  "$command session lifecycle",
+  ({ command, args, method }) => {
+    const runAction = () => run(command, ...auth, ...args);
 
-    expect(client[method]).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(log.mock.calls[0][0])).toBeTypeOf("object");
-    expect(client.logout).toHaveBeenCalledExactlyOnceWith("uid-123");
-    expect(log.mock.invocationCallOrder[0]).toBeLessThan(
-      client.logout.mock.invocationCallOrder[0],
-    );
-  });
+    it("prints the operation result before one UID-aware logout", async () => {
+      client[method].mockResolvedValueOnce({ result: "complete" });
+      const log = mockLog();
 
-  it("disposes after failed login and preserves that error over cleanup", async () => {
-    const error = new Error("Login failed");
-    client.login.mockRejectedValueOnce(error);
-    client.logout.mockRejectedValueOnce(new Error("Cleanup failed"));
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      await runAction();
 
-    await expect(runAction()).rejects.toBe(error);
+      expect(client[method]).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(log.mock.calls[0][0])).toBeTypeOf("object");
+      expect(client.logout).toHaveBeenCalledExactlyOnceWith("uid-123");
+      expect(log.mock.invocationCallOrder[0]).toBeLessThan(
+        client.logout.mock.invocationCallOrder[0],
+      );
+    });
 
-    expect(client[method]).not.toHaveBeenCalled();
-    expect(log).not.toHaveBeenCalled();
-    expect(client.logout).toHaveBeenCalledExactlyOnceWith();
-  });
+    it("disposes after failed login and preserves that error over cleanup", async () => {
+      const error = new Error("Login failed");
+      client.login.mockRejectedValueOnce(error);
+      client.logout.mockRejectedValueOnce(new Error("Cleanup failed"));
+      const log = mockLog();
 
-  it("disposes after failed work and preserves that error over cleanup", async () => {
-    const error = new Error("Operation failed");
-    client[method].mockRejectedValueOnce(error);
-    client.logout.mockRejectedValueOnce(new Error("Cleanup failed"));
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      await expect(runAction()).rejects.toBe(error);
 
-    await expect(runAction()).rejects.toBe(error);
+      expect(client[method]).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
+      expect(client.logout).toHaveBeenCalledExactlyOnceWith();
+    });
 
-    expect(log).not.toHaveBeenCalled();
-    expect(client.logout).toHaveBeenCalledExactlyOnceWith();
-  });
+    it("disposes after failed work and preserves that error over cleanup", async () => {
+      const error = new Error("Operation failed");
+      client[method].mockRejectedValueOnce(error);
+      client.logout.mockRejectedValueOnce(new Error("Cleanup failed"));
+      const log = mockLog();
 
-  it("propagates successful-path cleanup failure without retrying logout", async () => {
-    const error = new Error("Cleanup failed");
-    client.logout.mockRejectedValueOnce(error);
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      await expect(runAction()).rejects.toBe(error);
 
-    await expect(runAction()).rejects.toBe(error);
+      expect(log).not.toHaveBeenCalled();
+      expect(client.logout).toHaveBeenCalledExactlyOnceWith();
+    });
 
-    expect(log).toHaveBeenCalledTimes(1);
-    expect(client.logout).toHaveBeenCalledExactlyOnceWith("uid-123");
-  });
-});
+    it("propagates successful-path cleanup failure without retrying logout", async () => {
+      const error = new Error("Cleanup failed");
+      client.logout.mockRejectedValueOnce(error);
+      const log = mockLog();
+
+      await expect(runAction()).rejects.toBe(error);
+
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(client.logout).toHaveBeenCalledExactlyOnceWith("uid-123");
+    });
+  },
+);
 
 describe("CLI failure boundaries", () => {
-  const args = [
-    "getDevice",
-    "--email",
-    "user@example.com",
-    "--password",
-    "secret",
-    "--device-id",
-    "device-1",
-  ];
+  const args = ["getDevice", ...auth, ...deviceArgs];
 
   it.each([
     undefined,
@@ -384,7 +269,7 @@ describe("CLI failure boundaries", () => {
       client.logout.mockImplementationOnce(() => {
         throw new Error("Cleanup failed");
       });
-      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      const log = mockLog();
 
       await expect(run(...args)).rejects.toBe(reason);
 
@@ -397,7 +282,7 @@ describe("CLI failure boundaries", () => {
     "disposes after a synchronous %s failure",
     async (stage) => {
       const error = new Error("Output failed");
-      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      const log = mockLog();
       if (stage === "serialization") {
         client.getDevice.mockResolvedValueOnce({
           toJSON() {
@@ -490,12 +375,8 @@ describe("CLI main", () => {
       "node",
       "equation-connect",
       "getDevice",
-      "--email",
-      "user@example.com",
-      "--password",
-      "secret",
-      "--device-id",
-      "device-1",
+      ...auth,
+      ...deviceArgs,
     ];
   });
 
@@ -512,7 +393,7 @@ describe("CLI main", () => {
       login.promise.then(() => ({ uid: "uid-123" })),
     );
     client.logout.mockReturnValueOnce(logout.promise);
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const log = mockLog();
     const resolved = vi.fn();
     const operation = asyncWork.track(main().then(resolved));
 
@@ -604,9 +485,6 @@ describe("CLI executable error reporting", () => {
 });
 
 describe("CLI option validation", () => {
-  const auth = ["--email", "user@example.com", "--password", "secret"];
-  const device = ["--device-id", "device-1"];
-
   const expectRejectedBeforeInitialization = async (
     commandName: string,
     args: string[],
@@ -619,7 +497,7 @@ describe("CLI option validation", () => {
     )!;
     const writeErr = vi.fn();
     const writeOut = vi.fn();
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const log = mockLog();
     command.exitOverride();
     command.configureOutput({ writeErr, writeOut });
 
@@ -751,14 +629,12 @@ describe("CLI option validation", () => {
       ],
     },
   ] as const)("$command", ({ command, method, field, accepted, rejected }) => {
-    it.each(accepted)(
+    it.each([...accepted])(
       "accepts %j and forwards the typed value",
       async (input, value) => {
-        const log = vi
-          .spyOn(console, "log")
-          .mockImplementation(() => undefined);
+        const log = mockLog();
 
-        await run(command, ...auth, ...device, "--value", input);
+        await run(command, ...auth, ...deviceArgs, "--value", input);
 
         expect(createClient).toHaveBeenCalledExactlyOnceWith(
           FirebaseConfig.EquationConnect,
@@ -780,14 +656,14 @@ describe("CLI option validation", () => {
 
     it.each(rejected)("rejects %j before initialization", async (input) => {
       await expectRejectedBeforeInitialization(command, [
-        ...device,
+        ...deviceArgs,
         `--value=${input}`,
       ]);
     });
 
     it("rejects an invalid occurrence even when followed by a valid value", async () => {
       await expectRejectedBeforeInitialization(command, [
-        ...device,
+        ...deviceArgs,
         "--value",
         rejected[0],
         "--value",
@@ -801,33 +677,16 @@ describe("CLI option validation", () => {
     ])("preserves missing-value errors for %j", async (args, code) => {
       await expectRejectedBeforeInitialization(
         command,
-        [...device, ...args],
+        [...deviceArgs, ...args],
         "--value",
         code,
       );
     });
   });
 
-  it.each([
-    ["login", []],
-    ["getInstallations", []],
-    ["getDevice", device],
-    [
-      "getDeviceEnergy",
-      [...device, "--from", "2026-12-10", "--to", "2026-12-10"],
-    ],
-    ["getZone", ["--installation-id", "installation-1", "--zone-id", "zone-1"]],
-    [
-      "getZonePreset",
-      ["--installation-id", "installation-1", "--zone-id", "zone-1"],
-    ],
-    ["setDevicePower", [...device, "--value", "true"]],
-    ["setDevicePreset", [...device, "--value", "eco"]],
-    ["setDeviceTemperature", [...device, "--value", "21.5"]],
-    ["setDeviceMode", [...device, "--value", "auto"]],
-  ])(
-    "rejects a config typo on %s before initialization",
-    async (command, args) => {
+  it.each(commandCases)(
+    "rejects a config typo on $command before initialization",
+    async ({ command, args }) => {
       await expectRejectedBeforeInitialization(
         command,
         [...args, "--config", "roint"],
@@ -848,7 +707,7 @@ describe("CLI option validation", () => {
   ])("rejects config %j before initialization", async (config) => {
     await expectRejectedBeforeInitialization(
       "getDevice",
-      [...device, `--config=${config}`],
+      [...deviceArgs, `--config=${config}`],
       "--config",
     );
   });
@@ -856,7 +715,7 @@ describe("CLI option validation", () => {
   it("rejects an invalid config even when followed by a valid config", async () => {
     await expectRejectedBeforeInitialization(
       "getDevice",
-      [...device, "--config", "roint", "--config", "rointe"],
+      [...deviceArgs, "--config", "roint", "--config", "rointe"],
       "--config",
     );
   });
@@ -864,60 +723,24 @@ describe("CLI option validation", () => {
   it("preserves the error for a config option without an argument", async () => {
     await expectRejectedBeforeInitialization(
       "getDevice",
-      [...device, "--config"],
+      [...deviceArgs, "--config"],
       "--config",
       "commander.optionMissingArgument",
     );
   });
 });
 
-describe.each([
-  {
-    command: "setDevicePower",
-    method: "setDevicePower",
-    value: "true",
-    result: { power: true },
-  },
-  {
-    command: "setDevicePreset",
-    method: "setDevicePreset",
-    value: "eco",
-    result: { status: "eco" },
-  },
-  {
-    command: "setDeviceTemperature",
-    method: "updateDeviceTemperature",
-    value: "21.5",
-    result: { temp: 21.5 },
-  },
-  {
-    command: "setDeviceMode",
-    method: "setDeviceMode",
-    value: "auto",
-    result: { mode: "auto" },
-  },
-] as const)(
+describe.each(setterCases)(
   "$command write completion",
-  ({ command, method, value, result }) => {
-    const runSetter = () =>
-      run(
-        command,
-        "--email",
-        "user@example.com",
-        "--password",
-        "secret",
-        "--device-id",
-        "device-1",
-        "--value",
-        value,
-      );
+  ({ command, method, args, result }) => {
+    const runSetter = () => run(command, ...auth, ...args);
 
     it("waits before printing success and logging out", async ({
       asyncWork,
     }) => {
       const write = asyncWork.deferred();
       client[method].mockReturnValueOnce(write.promise);
-      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      const log = mockLog();
       const operation = asyncWork.track(runSetter());
 
       await flushPromises();
@@ -939,7 +762,7 @@ describe.each([
     it("propagates a write rejection without printing success", async () => {
       const error = new Error("Write permission denied");
       client[method].mockRejectedValueOnce(error);
-      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      const log = mockLog();
 
       await expect(runSetter()).rejects.toBe(error);
       expect(log).not.toHaveBeenCalled();
@@ -959,12 +782,8 @@ describe("CLI energy history", () => {
       "node",
       "equation-connect",
       "getDeviceEnergy",
-      "--email",
-      "user@example.com",
-      "--password",
-      "secret",
-      "--device-id",
-      "device-1",
+      ...auth,
+      ...deviceArgs,
       ...args,
     ]);
   };
@@ -983,7 +802,7 @@ describe("CLI energy history", () => {
       .mockResolvedValueOnce(firstDay)
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(lastDay);
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const log = mockLog();
 
     await runEnergy(
       "--from",
@@ -1023,7 +842,7 @@ describe("CLI energy history", () => {
   ])(
     "reads one inclusive calendar day for %s",
     async (date, year, month, day) => {
-      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      const log = mockLog();
 
       await runEnergy("--from", date, "--to", date);
 
@@ -1042,7 +861,7 @@ describe("CLI energy history", () => {
   );
 
   it("includes February 29 when iterating a leap-year range", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    mockLog();
 
     await runEnergy("--from", "2024-02-28", "--to", "2024-03-01");
 
@@ -1055,7 +874,7 @@ describe("CLI energy history", () => {
 
   it("preserves calendar dates across local daylight-saving changes", async () => {
     vi.stubEnv("TZ", "America/New_York");
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    mockLog();
 
     await runEnergy("--from", "2026-03-07", "--to", "2026-03-09");
 
@@ -1108,7 +927,7 @@ describe("CLI energy history", () => {
     client.getDeviceDailyEnergy
       .mockResolvedValueOnce({ "00:00": { kw_h: 0.25 } })
       .mockRejectedValueOnce(error);
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const log = mockLog();
 
     await expect(
       runEnergy("--from", "2026-12-10", "--to", "2026-12-12"),
@@ -1123,7 +942,7 @@ describe("CLI energy history", () => {
     const readError = new Error("History permission denied");
     client.getDeviceDailyEnergy.mockRejectedValueOnce(readError);
     client.logout.mockRejectedValueOnce(new Error("Logout failed"));
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const log = mockLog();
 
     await expect(
       runEnergy("--from", "2026-12-10", "--to", "2026-12-12"),
@@ -1137,7 +956,7 @@ describe("CLI energy history", () => {
   it("propagates logout errors after a successful history read", async () => {
     const error = new Error("Token cleanup permission denied");
     client.logout.mockRejectedValueOnce(error);
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const log = mockLog();
 
     await expect(
       runEnergy("--from", "2026-12-10", "--to", "2026-12-10"),

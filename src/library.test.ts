@@ -20,7 +20,6 @@ import {
   get,
   set,
   ref,
-  query,
   orderByChild,
   equalTo,
   type DataSnapshot,
@@ -56,11 +55,15 @@ vi.mock("firebase/database", () => {
   };
 });
 
+// The mock child reference above stores its Firebase path directly.
+const referencePath = (reference: unknown) =>
+  (reference as { path: string }).path;
+
 const getUpdateCalls = () =>
   vi
     .mocked(update)
     .mock.calls.map(([reference, data]) => ({
-      path: (reference as { path: string }).path,
+      path: referencePath(reference),
       data,
     }))
     .sort((left, right) => left.path.localeCompare(right.path));
@@ -72,7 +75,7 @@ const controlWrites = (asyncWork: AsyncWork, ...paths: string[]) => {
     paths.map((path) => [path, asyncWork.deferred()]),
   );
   vi.mocked(update).mockImplementation((reference) => {
-    const path = (reference as { path: string }).path;
+    const path = referencePath(reference);
     const write = writes[path];
     if (!write) throw new Error(`Unexpected write: ${path}`);
     return write.promise;
@@ -212,6 +215,8 @@ describe("library", () => {
 
   describe("createClient", () => {
     let client: ReturnType<typeof createClient>;
+    const devicePath = "devices/dev-1/data";
+    const zonePath = "installations2/inst-1/zones/zone-1";
 
     beforeEach(() => {
       vi.clearAllMocks();
@@ -224,46 +229,143 @@ describe("library", () => {
     });
 
     describe.each([
-      ["updateDevice", () => client.updateDevice("dev-1", { power: true })],
+      [
+        "updateDevice",
+        devicePath,
+        { temp: 20, power: true },
+        () => client.updateDevice("dev-1", { temp: 20, power: true }),
+      ],
       [
         "updateZone",
+        zonePath,
+        { power: true },
         () => client.updateZone("inst-1", "zone-1", { power: true }),
       ],
       [
         "updateDeviceTemperature",
-        () => client.updateDeviceTemperature("dev-1", 21),
+        devicePath,
+        { temp: 22 },
+        () => client.updateDeviceTemperature("dev-1", 22),
       ],
-      ["setDevicePower", () => client.setDevicePower("dev-1", true)],
-      ["setDevicePowerOn", () => client.setDevicePowerOn("dev-1")],
-      ["setDevicePowerOff", () => client.setDevicePowerOff("dev-1")],
-      ["setDeviceBacklight", () => client.setDeviceBacklight("dev-1", 3)],
-      ["setDeviceBacklightOn", () => client.setDeviceBacklightOn("dev-1", 3)],
+      [
+        "setDevicePower",
+        devicePath,
+        { power: true },
+        () => client.setDevicePower("dev-1", true),
+      ],
+      [
+        "setDevicePowerOn",
+        devicePath,
+        { power: true },
+        () => client.setDevicePowerOn("dev-1"),
+      ],
+      [
+        "setDevicePowerOff",
+        devicePath,
+        { power: false },
+        () => client.setDevicePowerOff("dev-1"),
+      ],
+      [
+        "setDeviceBacklight",
+        devicePath,
+        { backlight: 5 },
+        () => client.setDeviceBacklight("dev-1", 5),
+      ],
+      [
+        "setDeviceBacklightOn",
+        devicePath,
+        { backlight_on: 8 },
+        () => client.setDeviceBacklightOn("dev-1", 8),
+      ],
       [
         "setDeviceNominalPower",
+        devicePath,
+        { nominal_power: 1250 },
         () => client.setDeviceNominalPower("dev-1", 1250),
       ],
-      ["setDeviceTimer", () => client.setDeviceTimer("dev-1", true, 21, 60)],
+      [
+        "setDeviceTimer",
+        devicePath,
+        { timer_mode: true, timer_temp: 25, timer_time: 3600 },
+        () => client.setDeviceTimer("dev-1", true, 25, 3600),
+      ],
       [
         "setDeviceWindowOpenMode",
+        devicePath,
+        { windows_open_mode: true },
         () => client.setDeviceWindowOpenMode("dev-1", true),
       ],
-      ["setDevicePIRMode", () => client.setDevicePIRMode("dev-1", true)],
-      ["setDeviceIceMode", () => client.setDeviceIceMode("dev-1", true)],
-      ["setDeviceBlockLocal", () => client.setDeviceBlockLocal("dev-1", true)],
+      [
+        "setDevicePIRMode",
+        devicePath,
+        { pir_mode: true },
+        () => client.setDevicePIRMode("dev-1", true),
+      ],
+      [
+        "setDeviceIceMode",
+        devicePath,
+        { ice_mode: true },
+        () => client.setDeviceIceMode("dev-1", true),
+      ],
+      [
+        "setDeviceBlockLocal",
+        devicePath,
+        { block_local: true },
+        () => client.setDeviceBlockLocal("dev-1", true),
+      ],
       [
         "setDeviceBlockRemote",
+        devicePath,
+        { block_remote: true },
         () => client.setDeviceBlockRemote("dev-1", true),
       ],
-      ["setDeviceBuzzer", () => client.setDeviceBuzzer("dev-1", true)],
+      [
+        "setDeviceBuzzer",
+        devicePath,
+        { buzzer: true },
+        () => client.setDeviceBuzzer("dev-1", true),
+      ],
       [
         "setDeviceUserMode",
-        () => client.setDeviceUserMode("dev-1", true, 10, 25, "1234"),
+        devicePath,
+        {
+          user_mode: true,
+          um_min_temp: 15,
+          um_max_temp: 25,
+          um_password: "1234",
+        },
+        () => client.setDeviceUserMode("dev-1", true, 15, 25, "1234"),
       ],
-      ["setDevicePilotMode", () => client.setDevicePilotMode("dev-1", true)],
-      ["setDeviceMode", () => client.setDeviceMode("dev-1", DeviceMode.Manual)],
-      ["setZonePowerOn", () => client.setZonePowerOn("inst-1", "zone-1")],
-      ["setZonePowerOff", () => client.setZonePowerOff("inst-1", "zone-1")],
-    ] as const)("%s write completion", (_method, write) => {
+      [
+        "setDevicePilotMode",
+        devicePath,
+        { pilot_mode: true },
+        () => client.setDevicePilotMode("dev-1", true),
+      ],
+      [
+        "setDeviceMode",
+        devicePath,
+        { mode: "manual" },
+        () => client.setDeviceMode("dev-1", DeviceMode.Manual),
+      ],
+      [
+        "setZonePowerOn",
+        zonePath,
+        { power: true },
+        () => client.setZonePowerOn("inst-1", "zone-1"),
+      ],
+      [
+        "setZonePowerOff",
+        zonePath,
+        { power: false },
+        () => client.setZonePowerOff("inst-1", "zone-1"),
+      ],
+    ] as const)("%s", (_method, path, data, write) => {
+      it("writes the exact patch at the expected path", async () => {
+        await write();
+        expect(update).toHaveBeenCalledExactlyOnceWith({ path }, data);
+      });
+
       it("stays pending until Firebase confirms the write", async ({
         asyncWork,
       }) => {
@@ -291,133 +393,29 @@ describe("library", () => {
       });
     });
 
-    describe("updateDevice", () => {
-      it("calls update with device data path and spread data", () => {
-        client.updateDevice("dev-1", { temp: 20, power: true });
-        expect(child).toHaveBeenCalledWith(
-          expect.anything(),
-          "devices/dev-1/data",
-        );
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          temp: 20,
-          power: true,
-        });
-      });
+    it("setDevicePower writes false when switching off", async () => {
+      await client.setDevicePower("dev-1", false);
+      expect(update).toHaveBeenCalledExactlyOnceWith(
+        { path: devicePath },
+        { power: false },
+      );
     });
 
-    describe("updateDeviceTemperature", () => {
-      it("updates device with temp payload", () => {
-        client.updateDeviceTemperature("dev-1", 22);
-        expect(child).toHaveBeenCalledWith(
-          expect.anything(),
-          "devices/dev-1/data",
-        );
-        expect(update).toHaveBeenCalledWith(expect.anything(), { temp: 22 });
-      });
-    });
-
-    describe("setDevicePower", () => {
-      it("updates device with power payload", () => {
-        client.setDevicePower("dev-1", true);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          power: true,
-        });
-      });
-
-      it("updates device with power false", () => {
-        client.setDevicePower("dev-1", false);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          power: false,
-        });
-      });
-    });
-
-    describe("setDevicePowerOn", () => {
-      it("updates device with power true", () => {
-        client.setDevicePowerOn("dev-1");
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          power: true,
-        });
-      });
-    });
-
-    describe("setDevicePowerOff", () => {
-      it("updates device with power false", () => {
-        client.setDevicePowerOff("dev-1");
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          power: false,
-        });
-      });
-    });
-
-    describe("setDeviceBacklight", () => {
-      it("updates device with backlight payload", () => {
-        client.setDeviceBacklight("dev-1", 5);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          backlight: 5,
-        });
-      });
-    });
-
-    describe("setDeviceBacklightOn", () => {
-      it("updates device with backlight_on payload", () => {
-        client.setDeviceBacklightOn("dev-1", 8);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          backlight_on: 8,
-        });
-      });
-    });
-
-    describe("setDeviceNominalPower", () => {
-      it("updates device with nominal_power payload", () => {
-        client.setDeviceNominalPower("dev-1", 1250);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          nominal_power: 1250,
-        });
-      });
-    });
-
-    describe("updateZone", () => {
-      it("calls update with zone path and spread data", () => {
-        client.updateZone("inst-1", "zone-1", { power: true });
-        expect(child).toHaveBeenCalledWith(
-          expect.anything(),
-          "installations2/inst-1/zones/zone-1",
-        );
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          power: true,
-        });
-      });
-    });
-
-    describe("setZonePowerOn", () => {
-      it("updates zone with power true", () => {
-        client.setZonePowerOn("inst-1", "zone-1");
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          power: true,
-        });
-      });
-    });
-
-    describe("setZonePowerOff", () => {
-      it("updates zone with power false", () => {
-        client.setZonePowerOff("inst-1", "zone-1");
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          power: false,
-        });
-      });
+    it("setDeviceMode writes auto when switching to automatic mode", async () => {
+      await client.setDeviceMode("dev-1", DeviceMode.Auto);
+      expect(update).toHaveBeenCalledExactlyOnceWith(
+        { path: devicePath },
+        { mode: "auto" },
+      );
     });
 
     describe.each([
       { method: "setZoneBacklight", field: "backlight" },
       { method: "setZoneBacklightOn", field: "backlight_on" },
     ] as const)("$method", ({ method, field }) => {
-      const zoneSnapshot = (zone: unknown) =>
-        ({ val: () => zone }) as DataSnapshot;
-
       it("updates every direct membership key in one brightness-only root write", async () => {
         vi.mocked(get).mockResolvedValueOnce(
-          zoneSnapshot({
+          snapshot({
             devices: { "dev-1": true, "dev-2": false },
             zones: { nested: { devices: { "dev-3": true } } },
           }),
@@ -437,7 +435,7 @@ describe("library", () => {
 
       it.each([0, 6])("accepts boundary level %s", async (level) => {
         vi.mocked(get).mockResolvedValueOnce(
-          zoneSnapshot({ devices: { "dev-1": true } }),
+          snapshot({ devices: { "dev-1": true } }),
         );
 
         await client[method]("inst-1", "zone-1", level);
@@ -475,7 +473,7 @@ describe("library", () => {
       ])(
         "resolves without writes for an empty direct target set: %j",
         async (zone) => {
-          vi.mocked(get).mockResolvedValueOnce(zoneSnapshot(zone));
+          vi.mocked(get).mockResolvedValueOnce(snapshot(zone));
 
           await expect(
             client[method]("inst-1", "zone-1", 3),
@@ -487,7 +485,7 @@ describe("library", () => {
       );
 
       it("rejects a missing zone with an explicit not-found error", async () => {
-        vi.mocked(get).mockResolvedValueOnce(zoneSnapshot(null));
+        vi.mocked(get).mockResolvedValueOnce(snapshot(null));
 
         await expect(client[method]("inst-1", "zone-1", 3)).rejects.toThrow(
           'Zone "zone-1" not found in installation "inst-1"',
@@ -507,7 +505,7 @@ describe("library", () => {
         asyncWork,
       }) => {
         vi.mocked(get).mockResolvedValueOnce(
-          zoneSnapshot({ devices: { "dev-1": true } }),
+          snapshot({ devices: { "dev-1": true } }),
         );
         const write = asyncWork.deferred();
         vi.mocked(update).mockReturnValueOnce(write.promise);
@@ -527,7 +525,7 @@ describe("library", () => {
       it("propagates a rejected atomic write", async () => {
         const error = new Error("Permission denied");
         vi.mocked(get).mockResolvedValueOnce(
-          zoneSnapshot({ devices: { "dev-1": true, "dev-2": true } }),
+          snapshot({ devices: { "dev-1": true, "dev-2": true } }),
         );
         vi.mocked(update).mockRejectedValueOnce(error);
 
@@ -536,33 +534,49 @@ describe("library", () => {
       });
     });
 
-    describe("getUser", () => {
-      it("returns user data for given uid", async () => {
-        const mockUser = { name: "Test User", email: "test@example.com" };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockUser,
-        } as any);
-        const result = await client.getUser("uid-123");
-        expect(child).toHaveBeenCalledWith(expect.anything(), "users/uid-123");
-        expect(result).toEqual(mockUser);
-      });
-    });
-
-    describe("getDevice", () => {
-      it("returns device data for given id", async () => {
-        const mockDevice = {
+    it.each([
+      {
+        method: "getUser",
+        read: () => client.getUser("uid-123"),
+        path: "users/uid-123",
+        value: { name: "Test User", email: "test@example.com" },
+      },
+      {
+        method: "getDevice",
+        read: () => client.getDevice("dev-1"),
+        path: "devices/dev-1",
+        value: {
           installation: "inst-1",
           serialnumber: "SN123",
           data: { temp: 21, power: true, status: "comfort" },
-        };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockDevice,
-        } as any);
-        const result = await client.getDevice("dev-1");
-        expect(child).toHaveBeenCalledWith(expect.anything(), "devices/dev-1");
-        expect(result).toEqual(mockDevice);
-      });
-    });
+        },
+      },
+      {
+        method: "getZone",
+        read: () => client.getZone("inst-1", "zone-1"),
+        path: zonePath,
+        value: {
+          id: "zone-1",
+          name: "Living Room",
+          power: true,
+          status: "comfort",
+        },
+      },
+      {
+        method: "getInstallation",
+        read: () => client.getInstallation("inst-1"),
+        path: "installations2/inst-1",
+        value: { name: "Home", power: true, zones: {} },
+      },
+    ])(
+      "$method returns the snapshot value at $path",
+      async ({ read, path, value }) => {
+        vi.mocked(get).mockResolvedValueOnce(snapshot(value));
+
+        expect(await read()).toEqual(value);
+        expect(get).toHaveBeenCalledExactlyOnceWith({ path });
+      },
+    );
 
     describe("energy history", () => {
       const historySnapshot = (
@@ -667,26 +681,6 @@ describe("library", () => {
       });
     });
 
-    describe("getZone", () => {
-      it("returns zone data for given installation and zone id", async () => {
-        const mockZone = {
-          id: "zone-1",
-          name: "Living Room",
-          power: true,
-          status: "comfort",
-        };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        const result = await client.getZone("inst-1", "zone-1");
-        expect(child).toHaveBeenCalledWith(
-          expect.anything(),
-          "installations2/inst-1/zones/zone-1",
-        );
-        expect(result).toEqual(mockZone);
-      });
-    });
-
     describe("login", () => {
       it("calls signInWithEmailAndPassword and returns user", async () => {
         const mockUser = { uid: "uid-123", email: "test@example.com" };
@@ -728,9 +722,7 @@ describe("library", () => {
 
       it("cleans tokens when uid is provided", async () => {
         const tokens = ["token-a", "token-b", "token-a"];
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => tokens,
-        } as any);
+        vi.mocked(get).mockResolvedValueOnce(snapshot(tokens));
         vi.mocked(signOut).mockResolvedValueOnce(undefined);
         await client.logout("uid-123");
         expect(set).toHaveBeenCalledWith({ path: "users/uid-123/tokens" }, [
@@ -763,17 +755,14 @@ describe("library", () => {
         "continues remaining teardown after %s fails, preserving the failure",
         async (stage) => {
           const error = new Error(`${stage} failed`);
-          vi.mocked(get).mockResolvedValueOnce(snapshot(["a", "a"]));
-          if (stage === "read")
-            vi.mocked(get).mockReset().mockRejectedValueOnce(error);
-          if (stage === "snapshot")
-            vi.mocked(get)
-              .mockReset()
-              .mockResolvedValueOnce({
-                val: () => {
-                  throw error;
-                },
-              } as DataSnapshot);
+          const tokens = snapshot(["a", "a"]);
+          if (stage === "snapshot") {
+            tokens.val = () => {
+              throw error;
+            };
+          }
+          if (stage === "read") vi.mocked(get).mockRejectedValueOnce(error);
+          else vi.mocked(get).mockResolvedValueOnce(tokens);
           if (stage === "write") vi.mocked(set).mockRejectedValueOnce(error);
           if (stage === "signOut")
             vi.mocked(signOut).mockRejectedValueOnce(error);
@@ -868,9 +857,7 @@ describe("library", () => {
     describe("cleanUserTokens", () => {
       it("deduplicates tokens in Firebase", async () => {
         const tokens = ["a", "b", "a", "b", "b"];
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => tokens,
-        } as any);
+        vi.mocked(get).mockResolvedValueOnce(snapshot(tokens));
         await client.cleanUserTokens("uid-123");
         expect(child).toHaveBeenCalledWith(
           expect.anything(),
@@ -879,22 +866,14 @@ describe("library", () => {
         expect(set).toHaveBeenCalledWith(expect.anything(), ["a", "b"]);
       });
 
-      it("skips write when tokens are already unique", async () => {
-        const tokens = ["a", "b", "c"];
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => tokens,
-        } as any);
-        await client.cleanUserTokens("uid-123");
-        expect(set).not.toHaveBeenCalled();
-      });
-
-      it("skips write when no tokens exist", async () => {
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => null,
-        } as any);
-        await client.cleanUserTokens("uid-123");
-        expect(set).not.toHaveBeenCalled();
-      });
+      it.each([{ tokens: ["a", "b", "c"] }, { tokens: null }])(
+        "skips the write for $tokens",
+        async ({ tokens }) => {
+          vi.mocked(get).mockResolvedValueOnce(snapshot(tokens));
+          await client.cleanUserTokens("uid-123");
+          expect(set).not.toHaveBeenCalled();
+        },
+      );
     });
 
     describe("getInstallations", () => {
@@ -907,9 +886,7 @@ describe("library", () => {
             zones: {},
           },
         };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockInstallations,
-        } as any);
+        vi.mocked(get).mockResolvedValueOnce(snapshot(mockInstallations));
         const result = await client.getInstallations("uid-123");
         expect(orderByChild).toHaveBeenCalledWith("userid");
         expect(equalTo).toHaveBeenCalledWith("uid-123");
@@ -966,10 +943,8 @@ describe("library", () => {
         const mockDevice = {
           data: { comfort: 21, eco: 18, ice: 7, status: "eco" },
         };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockDevice,
-        } as any);
-        await client.setDevicePreset("dev-1", "comfort" as any);
+        vi.mocked(get).mockResolvedValueOnce(snapshot(mockDevice));
+        await client.setDevicePreset("dev-1", DeviceStatus.Comfort);
         expect(child).toHaveBeenCalledWith(expect.anything(), "devices/dev-1");
         expect(update).toHaveBeenCalledWith(expect.anything(), {
           power: true,
@@ -1001,7 +976,6 @@ describe("library", () => {
       ],
       ["setZoneBuzzer", () => client.setZoneBuzzer("inst-1", "zone-1", true)],
     ] as const)("%s compound completion", (method, write) => {
-      const zonePath = "installations2/inst-1/zones/zone-1";
       const device1Path = "devices/dev-1/data";
       const device2Path = "devices/dev-2/data";
 
@@ -1145,90 +1119,120 @@ describe("library", () => {
       });
     });
 
-    describe("setZonePower", () => {
-      it("sets power on all devices in zone and updates zone", async () => {
-        const mockZone = {
-          devices: { "dev-1": true, "dev-2": true },
-        };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZonePower("inst-1", "zone-1", true);
-        expect(child).toHaveBeenCalledWith(
-          expect.anything(),
-          "installations2/inst-1/zones/zone-1",
+    const oneDevice = { devices: { "dev-1": true }, paths: [devicePath] };
+    const twoDevices = {
+      devices: { "dev-1": true, "dev-2": true },
+      paths: [devicePath, "devices/dev-2/data"],
+    };
+    const zoneControls = [
+      {
+        method: "setZoneMode",
+        data: { mode: "auto" },
+        write: () => client.setZoneMode("inst-1", "zone-1", DeviceMode.Auto),
+        members: twoDevices,
+      },
+      {
+        method: "setZoneIceMode",
+        data: { ice_mode: true },
+        write: () => client.setZoneIceMode("inst-1", "zone-1", true),
+        members: oneDevice,
+      },
+      {
+        method: "setZoneBlockLocal",
+        data: { block_local: true },
+        write: () => client.setZoneBlockLocal("inst-1", "zone-1", true),
+        members: twoDevices,
+      },
+      {
+        method: "setZoneBlockRemote",
+        data: { block_remote: false },
+        write: () => client.setZoneBlockRemote("inst-1", "zone-1", false),
+        members: oneDevice,
+      },
+      {
+        method: "setZoneBuzzer",
+        data: { buzzer: true },
+        write: () => client.setZoneBuzzer("inst-1", "zone-1", true),
+        members: oneDevice,
+      },
+    ];
+
+    it.each([
+      {
+        method: "setZonePower",
+        data: { power: true },
+        write: () => client.setZonePower("inst-1", "zone-1", true),
+        members: twoDevices,
+      },
+      ...zoneControls,
+    ])(
+      "$method writes $data to every member and the zone",
+      async ({ data, write, members }) => {
+        vi.mocked(get).mockResolvedValueOnce(
+          snapshot({ devices: members.devices }),
         );
+
+        await write();
+
+        expect(get).toHaveBeenCalledExactlyOnceWith({ path: zonePath });
         expect(getUpdateCalls()).toEqual([
-          { path: "devices/dev-1/data", data: { power: true } },
-          { path: "devices/dev-2/data", data: { power: true } },
-          {
-            path: "installations2/inst-1/zones/zone-1",
-            data: { power: true },
-          },
+          ...members.paths.map((path) => ({ path, data })),
+          { path: zonePath, data },
         ]);
-      });
+      },
+    );
 
-      it("handles zone with no devices", async () => {
-        const mockZone = {};
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZonePower("inst-1", "zone-1", false);
-        expect(getUpdateCalls()).toEqual([
-          {
-            path: "installations2/inst-1/zones/zone-1",
-            data: { power: false },
-          },
-        ]);
-      });
+    it.each([
+      {
+        method: "setZonePower",
+        data: { power: false },
+        write: () => client.setZonePower("inst-1", "zone-1", false),
+      },
+      ...zoneControls,
+    ])(
+      "$method writes only $data to an empty zone",
+      async ({ data, write }) => {
+        vi.mocked(get).mockResolvedValueOnce(snapshot({}));
 
-      it("propagates a rejected zone read without writing", async () => {
-        const error = new Error("zone read failed");
-        vi.mocked(get).mockRejectedValueOnce(error);
+        await write();
 
-        await expect(
-          client.setZonePower("inst-1", "zone-1", true),
-        ).rejects.toBe(error);
-        expect(update).not.toHaveBeenCalled();
-      });
+        expect(get).toHaveBeenCalledExactlyOnceWith({ path: zonePath });
+        expect(getUpdateCalls()).toEqual([{ path: zonePath, data }]);
+      },
+    );
+
+    it("setZonePower propagates a rejected zone read without writing", async () => {
+      const error = new Error("zone read failed");
+      vi.mocked(get).mockRejectedValueOnce(error);
+
+      await expect(client.setZonePower("inst-1", "zone-1", true)).rejects.toBe(
+        error,
+      );
+      expect(update).not.toHaveBeenCalled();
     });
 
     describe("getZonePreset", () => {
-      it("returns status when all devices match zone status", async () => {
-        const mockZone = {
-          status: "comfort",
-          devices: { "dev-1": true, "dev-2": true },
-        };
-        const mockDevice1 = { data: { status: "comfort" } };
-        const mockDevice2 = { data: { status: "comfort" } };
-        vi.mocked(get)
-          .mockResolvedValueOnce({ val: () => mockZone } as any)
-          .mockResolvedValueOnce({ val: () => mockDevice1 } as any)
-          .mockResolvedValueOnce({ val: () => mockDevice2 } as any);
-        const result = await client.getZonePreset("inst-1", "zone-1");
-        expect(result).toBe("comfort");
-      });
+      it.each([
+        { secondStatus: "comfort", expected: "comfort" },
+        { secondStatus: "eco", expected: null },
+      ])(
+        "returns $expected when the zone and first device use comfort and the second uses $secondStatus",
+        async ({ secondStatus, expected }) => {
+          vi.mocked(get)
+            .mockResolvedValueOnce(
+              snapshot({ status: "comfort", devices: twoDevices.devices }),
+            )
+            .mockResolvedValueOnce(snapshot({ data: { status: "comfort" } }))
+            .mockResolvedValueOnce(
+              snapshot({ data: { status: secondStatus } }),
+            );
 
-      it("returns null when a device has different status", async () => {
-        const mockZone = {
-          status: "comfort",
-          devices: { "dev-1": true, "dev-2": true },
-        };
-        const mockDevice1 = { data: { status: "comfort" } };
-        const mockDevice2 = { data: { status: "eco" } };
-        vi.mocked(get)
-          .mockResolvedValueOnce({ val: () => mockZone } as any)
-          .mockResolvedValueOnce({ val: () => mockDevice1 } as any)
-          .mockResolvedValueOnce({ val: () => mockDevice2 } as any);
-        const result = await client.getZonePreset("inst-1", "zone-1");
-        expect(result).toBeNull();
-      });
+          expect(await client.getZonePreset("inst-1", "zone-1")).toBe(expected);
+        },
+      );
 
       it("returns status when zone has no devices", async () => {
-        const mockZone = { status: "eco" };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
+        vi.mocked(get).mockResolvedValueOnce(snapshot({ status: "eco" }));
         const result = await client.getZonePreset("inst-1", "zone-1");
         expect(result).toBe("eco");
       });
@@ -1236,21 +1240,15 @@ describe("library", () => {
 
     describe("setZonePreset", () => {
       it("throws when status is ice", async () => {
-        const mockZone = { ice: 7 };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
+        vi.mocked(get).mockResolvedValueOnce(snapshot({ ice: 7 }));
         await expect(
-          client.setZonePreset("inst-1", "zone-1", "ice" as any),
+          client.setZonePreset("inst-1", "zone-1", DeviceStatus.Ice),
         ).rejects.toThrow();
       });
 
       it("handles zone with no devices", async () => {
-        const mockZone = { comfort: 21 };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZonePreset("inst-1", "zone-1", "comfort" as any);
+        vi.mocked(get).mockResolvedValueOnce(snapshot({ comfort: 21 }));
+        await client.setZonePreset("inst-1", "zone-1", DeviceStatus.Comfort);
         expect(getUpdateCalls()).toEqual([
           {
             path: "installations2/inst-1/zones/zone-1",
@@ -1273,9 +1271,9 @@ describe("library", () => {
           data: { comfort: 21, eco: 18 },
         };
         vi.mocked(get)
-          .mockResolvedValueOnce({ val: () => mockZone } as any)
-          .mockResolvedValueOnce({ val: () => mockDevice } as any);
-        await client.setZonePreset("inst-1", "zone-1", "comfort" as any);
+          .mockResolvedValueOnce(snapshot(mockZone))
+          .mockResolvedValueOnce(snapshot(mockDevice));
+        await client.setZonePreset("inst-1", "zone-1", DeviceStatus.Comfort);
         expect(getUpdateCalls()).toEqual([
           {
             path: "devices/dev-1/data",
@@ -1296,284 +1294,6 @@ describe("library", () => {
             },
           },
         ]);
-      });
-    });
-
-    describe("setDeviceTimer", () => {
-      it("updates device with timer payload", () => {
-        client.setDeviceTimer("dev-1", true, 25, 3600);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          timer_mode: true,
-          timer_temp: 25,
-          timer_time: 3600,
-        });
-      });
-    });
-
-    describe("setDeviceWindowOpenMode", () => {
-      it("updates device with windows_open_mode", () => {
-        client.setDeviceWindowOpenMode("dev-1", true);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          windows_open_mode: true,
-        });
-      });
-    });
-
-    describe("setDevicePIRMode", () => {
-      it("updates device with pir_mode", () => {
-        client.setDevicePIRMode("dev-1", true);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          pir_mode: true,
-        });
-      });
-    });
-
-    describe("setDeviceIceMode", () => {
-      it("updates device with ice_mode", () => {
-        client.setDeviceIceMode("dev-1", true);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          ice_mode: true,
-        });
-      });
-    });
-
-    describe("setDeviceBlockLocal", () => {
-      it("updates device with block_local", () => {
-        client.setDeviceBlockLocal("dev-1", true);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          block_local: true,
-        });
-      });
-    });
-
-    describe("setDeviceBlockRemote", () => {
-      it("updates device with block_remote", () => {
-        client.setDeviceBlockRemote("dev-1", true);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          block_remote: true,
-        });
-      });
-    });
-
-    describe("setDeviceBuzzer", () => {
-      it("updates device with buzzer", () => {
-        client.setDeviceBuzzer("dev-1", true);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          buzzer: true,
-        });
-      });
-    });
-
-    describe("setDeviceUserMode", () => {
-      it("updates device with user mode payload", () => {
-        client.setDeviceUserMode("dev-1", true, 15, 25, "1234");
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          user_mode: true,
-          um_min_temp: 15,
-          um_max_temp: 25,
-          um_password: "1234",
-        });
-      });
-    });
-
-    describe("setDevicePilotMode", () => {
-      it("updates device with pilot_mode", () => {
-        client.setDevicePilotMode("dev-1", true);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          pilot_mode: true,
-        });
-      });
-    });
-
-    describe("setDeviceMode", () => {
-      it("updates device with mode", () => {
-        client.setDeviceMode("dev-1", DeviceMode.Auto);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          mode: "auto",
-        });
-      });
-
-      it("sets manual mode", () => {
-        client.setDeviceMode("dev-1", DeviceMode.Manual);
-        expect(update).toHaveBeenCalledWith(expect.anything(), {
-          mode: "manual",
-        });
-      });
-    });
-
-    describe("setZoneMode", () => {
-      it("sets mode on all devices in zone and updates zone", async () => {
-        const mockZone = { devices: { "dev-1": true, "dev-2": true } };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZoneMode("inst-1", "zone-1", DeviceMode.Auto);
-        expect(getUpdateCalls()).toEqual([
-          { path: "devices/dev-1/data", data: { mode: "auto" } },
-          { path: "devices/dev-2/data", data: { mode: "auto" } },
-          {
-            path: "installations2/inst-1/zones/zone-1",
-            data: { mode: "auto" },
-          },
-        ]);
-      });
-
-      it("handles zone with no devices", async () => {
-        const mockZone = {};
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZoneMode("inst-1", "zone-1", DeviceMode.Auto);
-        expect(getUpdateCalls()).toEqual([
-          {
-            path: "installations2/inst-1/zones/zone-1",
-            data: { mode: "auto" },
-          },
-        ]);
-      });
-    });
-
-    describe("setZoneIceMode", () => {
-      it("handles zone with no devices", async () => {
-        const mockZone = {};
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZoneIceMode("inst-1", "zone-1", true);
-        expect(getUpdateCalls()).toEqual([
-          {
-            path: "installations2/inst-1/zones/zone-1",
-            data: { ice_mode: true },
-          },
-        ]);
-      });
-
-      it("sets ice_mode on all devices and updates zone", async () => {
-        const mockZone = { devices: { "dev-1": true } };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZoneIceMode("inst-1", "zone-1", true);
-        expect(getUpdateCalls()).toEqual([
-          { path: "devices/dev-1/data", data: { ice_mode: true } },
-          {
-            path: "installations2/inst-1/zones/zone-1",
-            data: { ice_mode: true },
-          },
-        ]);
-      });
-    });
-
-    describe("setZoneBlockLocal", () => {
-      it("handles zone with no devices", async () => {
-        const mockZone = {};
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZoneBlockLocal("inst-1", "zone-1", true);
-        expect(getUpdateCalls()).toEqual([
-          {
-            path: "installations2/inst-1/zones/zone-1",
-            data: { block_local: true },
-          },
-        ]);
-      });
-
-      it("sets block_local on all devices and updates zone", async () => {
-        const mockZone = { devices: { "dev-1": true, "dev-2": true } };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZoneBlockLocal("inst-1", "zone-1", true);
-        expect(getUpdateCalls()).toEqual([
-          { path: "devices/dev-1/data", data: { block_local: true } },
-          { path: "devices/dev-2/data", data: { block_local: true } },
-          {
-            path: "installations2/inst-1/zones/zone-1",
-            data: { block_local: true },
-          },
-        ]);
-      });
-    });
-
-    describe("setZoneBlockRemote", () => {
-      it("handles zone with no devices", async () => {
-        const mockZone = {};
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZoneBlockRemote("inst-1", "zone-1", false);
-        expect(getUpdateCalls()).toEqual([
-          {
-            path: "installations2/inst-1/zones/zone-1",
-            data: { block_remote: false },
-          },
-        ]);
-      });
-
-      it("sets block_remote on all devices and updates zone", async () => {
-        const mockZone = { devices: { "dev-1": true } };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZoneBlockRemote("inst-1", "zone-1", false);
-        expect(getUpdateCalls()).toEqual([
-          { path: "devices/dev-1/data", data: { block_remote: false } },
-          {
-            path: "installations2/inst-1/zones/zone-1",
-            data: { block_remote: false },
-          },
-        ]);
-      });
-    });
-
-    describe("setZoneBuzzer", () => {
-      it("handles zone with no devices", async () => {
-        const mockZone = {};
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZoneBuzzer("inst-1", "zone-1", true);
-        expect(getUpdateCalls()).toEqual([
-          {
-            path: "installations2/inst-1/zones/zone-1",
-            data: { buzzer: true },
-          },
-        ]);
-      });
-
-      it("sets buzzer on all devices and updates zone", async () => {
-        const mockZone = { devices: { "dev-1": true } };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockZone,
-        } as any);
-        await client.setZoneBuzzer("inst-1", "zone-1", true);
-        expect(getUpdateCalls()).toEqual([
-          { path: "devices/dev-1/data", data: { buzzer: true } },
-          {
-            path: "installations2/inst-1/zones/zone-1",
-            data: { buzzer: true },
-          },
-        ]);
-      });
-    });
-
-    describe("getInstallation", () => {
-      it("returns installation data for given id", async () => {
-        const mockInstallation = {
-          name: "Home",
-          power: true,
-          zones: {},
-        };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockInstallation,
-        } as any);
-        const result = await client.getInstallation("inst-1");
-        expect(child).toHaveBeenCalledWith(
-          expect.anything(),
-          "installations2/inst-1",
-        );
-        expect(result).toEqual(mockInstallation);
       });
     });
 
@@ -1719,17 +1439,10 @@ describe("library", () => {
             "zone-2": { devices: { "dev-2": true } },
           },
         };
-        // getInstallation
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockInstallation,
-        } as any);
-        // setZonePower reads zone for each zone
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => ({ devices: { "dev-1": true } }),
-        } as any);
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => ({ devices: { "dev-2": true } }),
-        } as any);
+        vi.mocked(get)
+          .mockResolvedValueOnce(snapshot(mockInstallation))
+          .mockResolvedValueOnce(snapshot(mockInstallation.zones["zone-1"]))
+          .mockResolvedValueOnce(snapshot(mockInstallation.zones["zone-2"]));
         await client.setInstallationPower("inst-1", false);
         expect(getUpdateCalls()).toEqual([
           { path: "devices/dev-1/data", data: { power: false } },
@@ -1748,9 +1461,7 @@ describe("library", () => {
 
       it("handles installation with no zones", async () => {
         const mockInstallation = { name: "Empty", power: true };
-        vi.mocked(get).mockResolvedValueOnce({
-          val: () => mockInstallation,
-        } as any);
+        vi.mocked(get).mockResolvedValueOnce(snapshot(mockInstallation));
         await client.setInstallationPower("inst-1", false);
         expect(getUpdateCalls()).toEqual([
           { path: "installations2/inst-1", data: { power: false } },
