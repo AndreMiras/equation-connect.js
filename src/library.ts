@@ -20,6 +20,7 @@ import {
 } from "firebase/auth";
 import {
   DailyEnergyHistoryType,
+  DeviceDataType,
   DeviceMode,
   DeviceStatus,
   DeviceType,
@@ -449,26 +450,30 @@ const setZonePreset = async (
   return updateZone(deps, installationId, id, { ...data });
 };
 
-/**
- * Turns zone on or off.
- *
- * @param power set `true` to turn on and `false` to turn off.
- */
-const setZonePower = async (
-  deps: FirebaseContext,
-  installationId: string,
-  id: string,
-  power: boolean,
-): Promise<void> => {
-  const zone = await getZone(deps, installationId, id);
-  const devices = zone.devices || {};
-  await Promise.all(
-    Object.keys(devices).map((deviceId) =>
-      setDevicePower(deps, deviceId, power),
-    ),
-  );
-  return updateZone(deps, installationId, id, { power });
-};
+/** Apply the same patch to all direct devices, then to the zone itself. */
+const createZoneSetter =
+  <Field extends keyof DeviceDataType>(field: Field) =>
+  async (
+    deps: FirebaseContext,
+    installationId: string,
+    id: string,
+    value: DeviceDataType[Field],
+  ): Promise<void> => {
+    const zone = await getZone(deps, installationId, id);
+    const deviceIds = Object.keys(zone.devices || {});
+    const patch = { [field]: value };
+    await Promise.all(
+      deviceIds.map((deviceId) => updateDevice(deps, deviceId, patch)),
+    );
+    return updateZone(deps, installationId, id, patch);
+  };
+
+const setZonePower = createZoneSetter("power");
+const setZoneMode = createZoneSetter("mode");
+const setZoneIceMode = createZoneSetter("ice_mode");
+const setZoneBlockLocal = createZoneSetter("block_local");
+const setZoneBlockRemote = createZoneSetter("block_remote");
+const setZoneBuzzer = createZoneSetter("buzzer");
 
 /**
  * Turns zone metadata on without device fan-out.
@@ -638,89 +643,6 @@ const setDeviceMode = (
   mode: DeviceMode,
 ): Promise<void> => {
   return updateDevice(deps, id, { mode });
-};
-
-/** Sets mode on all devices in zone and updates zone. */
-const setZoneMode = async (
-  deps: FirebaseContext,
-  installationId: string,
-  id: string,
-  mode: DeviceMode,
-): Promise<void> => {
-  const zone = await getZone(deps, installationId, id);
-  const devices = zone.devices || {};
-  await Promise.all(
-    Object.keys(devices).map((deviceId) => setDeviceMode(deps, deviceId, mode)),
-  );
-  return updateZone(deps, installationId, id, { mode });
-};
-
-/** Sets ice mode on all devices in zone and updates zone. */
-const setZoneIceMode = async (
-  deps: FirebaseContext,
-  installationId: string,
-  id: string,
-  enabled: boolean,
-): Promise<void> => {
-  const zone = await getZone(deps, installationId, id);
-  const devices = zone.devices || {};
-  await Promise.all(
-    Object.keys(devices).map((deviceId) =>
-      setDeviceIceMode(deps, deviceId, enabled),
-    ),
-  );
-  return updateZone(deps, installationId, id, { ice_mode: enabled });
-};
-
-/** Sets block_local on all devices in zone and updates zone. */
-const setZoneBlockLocal = async (
-  deps: FirebaseContext,
-  installationId: string,
-  id: string,
-  blocked: boolean,
-): Promise<void> => {
-  const zone = await getZone(deps, installationId, id);
-  const devices = zone.devices || {};
-  await Promise.all(
-    Object.keys(devices).map((deviceId) =>
-      setDeviceBlockLocal(deps, deviceId, blocked),
-    ),
-  );
-  return updateZone(deps, installationId, id, { block_local: blocked });
-};
-
-/** Sets block_remote on all devices in zone and updates zone. */
-const setZoneBlockRemote = async (
-  deps: FirebaseContext,
-  installationId: string,
-  id: string,
-  blocked: boolean,
-): Promise<void> => {
-  const zone = await getZone(deps, installationId, id);
-  const devices = zone.devices || {};
-  await Promise.all(
-    Object.keys(devices).map((deviceId) =>
-      setDeviceBlockRemote(deps, deviceId, blocked),
-    ),
-  );
-  return updateZone(deps, installationId, id, { block_remote: blocked });
-};
-
-/** Sets buzzer on all devices in zone and updates zone. */
-const setZoneBuzzer = async (
-  deps: FirebaseContext,
-  installationId: string,
-  id: string,
-  enabled: boolean,
-): Promise<void> => {
-  const zone = await getZone(deps, installationId, id);
-  const devices = zone.devices || {};
-  await Promise.all(
-    Object.keys(devices).map((deviceId) =>
-      setDeviceBuzzer(deps, deviceId, enabled),
-    ),
-  );
-  return updateZone(deps, installationId, id, { buzzer: enabled });
 };
 
 /**
